@@ -1,0 +1,40 @@
+from odoo.exceptions import AccessError, ValidationError
+from .common import SplitCase
+
+
+class TestSplitModels(SplitCase):
+    def test_duplicate_identity(self):
+        split = self.split()
+        self.payer(split, self.partner_a)
+        contact = self.env['res.partner'].create({'name': 'Contact', 'parent_id': self.partner_a.id})
+        for partner in (self.partner_a, contact):
+            with self.subTest(partner=partner.id), self.assertRaises(ValidationError):
+                self.payer(split, partner)
+
+    def test_links(self):
+        split = self.split()
+        payer = self.payer(split, self.partner_a)
+        with self.assertRaises(AccessError):
+            payer.write({'company_id': self.env.company.id + 1})
+        evidence = self.env['gt.invoice.split.allocation'].sudo().new({
+            'payer_id': payer.id, 'split_id': split.id,
+            'source_move_line_id': self.invoice().invoice_line_ids.id})
+        with self.assertRaises(ValidationError):
+            evidence._check_links()
+
+    def test_snapshot(self):
+        before = self.move._gt_snapshot()
+        self.assertEqual(before, self.move._gt_snapshot())
+        self.move.invoice_line_ids.price_unit = 123
+        self.assertNotEqual(before[1], self.move._gt_snapshot()[1])
+
+    def test_draft(self):
+        split = self.split()
+        self.payer(split, self.partner_a)
+        with self.assertRaises(ValidationError):
+            split.calculate_targets()
+        self.payer(split, self.partner_b)
+        self.assertEqual(split.calculate_targets()['gross_targets'], ['50.00', '50.00'])
+        self.assertEqual(split.state, 'draft')
+        self.assertFalse(split.allocation_ids)
+        self.assertFalse(split.source_fingerprint)
