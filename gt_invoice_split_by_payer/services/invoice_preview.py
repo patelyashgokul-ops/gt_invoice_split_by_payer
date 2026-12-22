@@ -128,7 +128,7 @@ def representation(line, amount, precision):
         qty = 1
         price = float(amount * 100 / (100 - number(line.discount)))
         name = _("Allocated charge: %s (original %s × %s)", name, line.quantity, line.price_unit)
-    return dict(display_type='product', name=name, product_id=line.product_id.id,
+    return dict(display_type='product', name=str(name), product_id=line.product_id.id,
                 product_uom_id=line.product_uom_id.id, account_id=line.account_id.id,
                 tax_ids=[Command.set(sorted(line.tax_ids.ids))], analytic_distribution=line.analytic_distribution,
                 quantity=qty, price_unit=price, discount=line.discount)
@@ -229,7 +229,8 @@ def preview(move, mode, payers):
                 configuration=settings, configuration_fingerprint=digest(settings), proposals=results,
                 reconciliation=check, attempts=attempts, increment=str(step),
                 errors=[] if check['valid'] else [
-                    _("No exact split found within rounding limits. Adjust gross amounts or percentages and recalculate.")])
+                    str(_("No exact split found within rounding limits. Adjust gross amounts or percentages and recalculate."))])
     data['fingerprint'] = digest(data)
     return data
+
 
