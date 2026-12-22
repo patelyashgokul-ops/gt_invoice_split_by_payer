@@ -66,14 +66,21 @@ class AccountMove(models.Model):
     def _gt_check_provenance(self):
         """Reject unreviewed document integrations even when links are hidden."""
         country = (self.country_code or '').lower()
-        for model in (self, self.env['account.move.line']):
+        for model in (self, self.line_ids):
             for name, field in model._fields.items():
                 if country and name.startswith(f'l10n_{country}_') and field.store:
                     raise ValidationError(_("This invoice localization requires a compatibility review."))
-                if field.relational and field.comodel_name in (
-                    'sale.subscription', 'sale.subscription.line', 'sale.order.template',
-                ):
-                    raise ValidationError(_("Subscription and contract billing integrations are unsupported."))
+                if not field.relational:
+                    continue
+                if field.comodel_name.startswith('sale.subscription'):
+                    raise ValidationError(_("Subscription billing integrations require a compatibility review."))
+                # Also catch non-standard integration field names.
+                if field.comodel_name in {
+                    'sale.order', 'sale.order.line', 'stock.move', 'stock.picking',
+                    'pos.order', 'pos.order.line', 'purchase.order', 'purchase.order.line',
+                    'hr.expense', 'repair.order',
+                } and field.store and model.with_context(active_test=False).mapped(name):
+                    raise ValidationError(_("This invoice has a commercial document link (%s).", name))
         if self.auto_post != 'no' or linked(self.with_context(active_test=False), (
             'invoice_origin', 'auto_post_origin_id', 'reversed_entry_id', 'origin_payment_id',
             'import_source_attachment_id', 'invoice_source_email', 'pos_order_ids',
@@ -111,7 +118,7 @@ class AccountMove(models.Model):
         }:
             raise ValidationError(_("Use ordinary invoice charges without special accounting lines."))
         for line in lines:
-            if linked(line, ('sale_line_ids', 'stock_move_id', 'is_downpayment',
+            if linked(line.with_context(active_test=False), ('sale_line_ids', 'stock_move_id', 'is_downpayment',
                              'purchase_line_id', 'subscription_id', 'pos_order_line_id',
                              'expense_id', 'repair_order_id')):
                 raise ValidationError(_("Document-generated lines and down payments are unsupported."))

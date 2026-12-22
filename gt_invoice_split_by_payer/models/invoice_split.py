@@ -79,8 +79,10 @@ class InvoiceSplit(models.Model):
                                      check_company=True, ondelete='restrict', copy=False)
     allocation_mode = fields.Selection([('percentage', 'Percentage'), ('fixed', 'Fixed gross')],
                                        required=True, default='percentage')
-    state = fields.Selection([(s, s.title()) for s in ('draft', 'validated', 'generated', 'reversed')],
-                             required=True, readonly=True, default='draft', copy=False)
+    state = fields.Selection([
+        ('draft', 'Draft'), ('validated', 'Validated'),
+        ('generated', 'Generated'), ('reversed', 'Reversed'),
+    ], required=True, readonly=True, default='draft', copy=False)
     payer_ids = fields.One2many('gt.invoice.split.payer', 'split_id', copy=False)
     allocation_ids = fields.One2many('gt.invoice.split.allocation', 'split_id', readonly=True, copy=False)
     source_snapshot = fields.Json(readonly=True, copy=False)

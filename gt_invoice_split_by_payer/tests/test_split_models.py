@@ -1,8 +1,19 @@
+from odoo.modules.module import Manifest
 from odoo.exceptions import AccessError, ValidationError
 from .common import SplitCase
 
 
 class TestSplitModels(SplitCase):
+    def test_manifest(self):
+        manifest = Manifest.for_addon('gt_invoice_split_by_payer')
+        for key, expected in {
+            'version': '20.0.1.0.0', 'license': 'OPL-1', 'author': 'Golok Technology',
+            'price': 69, 'currency': 'USD', 'depends': ['account'], 'installable': True,
+        }.items():
+            with self.subTest(key=key):
+                self.assertEqual(manifest[key], expected)
+        self.assertIn('mailto:patelyash.gokul@gmail.com', manifest['description'])
+
     def test_duplicate_identity(self):
         split = self.split()
         self.payer(split, self.partner_a)

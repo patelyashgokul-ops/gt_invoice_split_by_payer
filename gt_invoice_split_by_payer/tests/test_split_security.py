@@ -43,8 +43,14 @@ class TestSplitSecurity(SplitCase):
         partner = self.env['res.partner'].sudo().create({'name': 'Foreign', 'company_id': other.id})
         with self.assertRaises((AccessError, ValidationError)):
             self.payer(split, partner)
+        self.billing.sudo().write({'company_ids': [(4, other.id)]})
+        hidden = split.with_context(allowed_company_ids=other.ids)
+        self.assertEqual(hidden.env.company, other)
+        self.assertFalse(hidden.search([('id', '=', split.id)]))
         with self.assertRaises(AccessError):
-            split.with_context(allowed_company_ids=other.ids).read(['state'])
+            hidden.read(['state'])
+        with self.assertRaises(AccessError):
+            hidden.write({'allocation_mode': 'fixed'})
 
     def test_source_access(self):
         split = self.split()
@@ -58,6 +64,16 @@ class TestSplitSecurity(SplitCase):
                 record.read(['id', 'company_id'])
             with self.assertRaises(AccessError):
                 record.write({})
+
+    def test_authorized_manager(self):
+        manager = new_test_user(
+            self.env(su=True), login='splitmanager',
+            groups='base.group_user,account.group_account_manager,gt_invoice_split_by_payer.group_split_manager',
+            company_id=self.env.company.id, company_ids=[(6, 0, self.env.company.ids)])
+        split = self.split().with_user(manager)
+        self.assertEqual(split.read(['state'])[0]['state'], 'draft')
+        with self.assertRaises(AccessError):
+            split.write({'state': 'reversed'})
 
     def test_normal_invoice(self):
         self.move.invoice_line_ids.price_unit = 135
