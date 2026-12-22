@@ -29,6 +29,14 @@ class TestSplitSecurity(SplitCase):
         with self.assertRaises(AccessError):
             self.env['gt.invoice.split.allocation'].with_user(self.billing).create({})
 
+    def test_accounting_defaults(self):
+        with self.assertRaises(AccessError):
+            self.move.sudo().with_context(default_gt_source_split_ids=[]).copy()
+        with self.assertRaises(AccessError):
+            self.move.sudo().copy({'gt_split_payer_ids': []})
+        with self.assertRaises(AccessError):
+            self.Split.with_context(default_source_fingerprint='fake').create({'source_move_id': self.move.id})
+
     def test_company(self):
         split = self.split()
         other = self.env['res.company'].sudo().create({'name': 'Other payer company'})

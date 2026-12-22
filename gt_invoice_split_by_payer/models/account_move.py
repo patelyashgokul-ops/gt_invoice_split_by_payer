@@ -50,6 +50,39 @@ class AccountMove(models.Model):
     gt_split_payer_ids = fields.One2many(
         'gt.invoice.split.payer', 'generated_move_id', readonly=True, copy=False, groups=GROUP)
 
+    def _gt_has_split_link(self):
+        # A payer invoice can be readable when its source is hidden. Check
+        # existence only, after authorization. Never expose the hidden record.
+        self.check_access('read')
+        consumed = self.env['gt.invoice.split'].sudo().search_count([
+            ('source_move_id', '=', self.id), ('state', '=', 'generated'),
+        ], limit=1)
+        generated = self.env['gt.invoice.split.payer'].sudo().search_count([
+            ('generated_move_id', '=', self.id),
+        ], limit=1)
+        self.check_access('read')
+        return bool(consumed or generated)
+
+    def _gt_check_provenance(self):
+        """Reject unreviewed document integrations even when links are hidden."""
+        country = (self.country_code or '').lower()
+        for model in (self, self.env['account.move.line']):
+            for name, field in model._fields.items():
+                if country and name.startswith(f'l10n_{country}_') and field.store:
+                    raise ValidationError(_("This invoice localization requires a compatibility review."))
+                if field.relational and field.comodel_name in (
+                    'sale.subscription', 'sale.subscription.line', 'sale.order.template',
+                ):
+                    raise ValidationError(_("Subscription and contract billing integrations are unsupported."))
+        if self.auto_post != 'no' or linked(self.with_context(active_test=False), (
+            'invoice_origin', 'auto_post_origin_id', 'reversed_entry_id', 'origin_payment_id',
+            'import_source_attachment_id', 'invoice_source_email', 'pos_order_ids',
+            'stock_move_ids', 'subscription_id', 'sale_order_id', 'purchase_id',
+            'expense_ids', 'repair_order_id', 'reversed_pos_order_id', 'ubl_cii_xml_id',
+            'debit_origin_id', 'statement_line_id', 'edi_document_ids',
+        )) or linked(self.journal_id, ('edi_format_ids',)):
+            raise ValidationError(_("Use a standalone manual invoice without document links, EDI or auto-posting."))
+
     def _gt_check_source(self, company):
         self.ensure_one()
         if not self.exists():
@@ -63,16 +96,10 @@ class AccountMove(models.Model):
         if not self.partner_id or self.currency_id != company.currency_id:
             raise ValidationError(_("A customer and the company currency are required."))
         self.partner_id.check_access('read')
-        if self.auto_post != 'no' or linked(self, (
-            'invoice_origin', 'auto_post_origin_id', 'reversed_entry_id', 'origin_payment_id',
-            'import_source_attachment_id', 'invoice_source_email', 'pos_order_ids',
-            'stock_move_id', 'subscription_id', 'sale_order_id', 'purchase_id',
-            'debit_origin_id', 'statement_line_id', 'edi_document_ids',
-        )) or linked(self.journal_id, ('edi_format_ids',)):
-            raise ValidationError(_("Use a standalone manual invoice without document links, EDI or auto-posting."))
+        self._gt_check_provenance()
         if self.invoice_cash_rounding_id or self.invoice_payment_term_id.early_discount:
             raise ValidationError(_("Cash rounding and early payment discounts are unsupported."))
-        if self.gt_split_payer_ids or any(s.state == 'generated' for s in self.gt_source_split_ids):
+        if self._gt_has_split_link():
             raise ValidationError(_("Generated and consumed invoices cannot be split."))
         if number(self.amount_total) <= 0 or number(self.amount_tax) < 0:
             raise ValidationError(_("The invoice requires a positive total and nonnegative tax."))
@@ -85,7 +112,8 @@ class AccountMove(models.Model):
             raise ValidationError(_("Use ordinary invoice charges without special accounting lines."))
         for line in lines:
             if linked(line, ('sale_line_ids', 'stock_move_id', 'is_downpayment',
-                             'purchase_line_id', 'subscription_id', 'pos_order_line_ids')):
+                             'purchase_line_id', 'subscription_id', 'pos_order_line_id',
+                             'expense_id', 'repair_order_id')):
                 raise ValidationError(_("Document-generated lines and down payments are unsupported."))
         for line in charges:
             line._gt_check_charge()
@@ -112,3 +140,4 @@ class AccountMove(models.Model):
         })
         payload = json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False)
         return data, hashlib.sha256(payload.encode()).hexdigest()
+

@@ -28,6 +28,15 @@ class TestSplitModels(SplitCase):
         self.move.invoice_line_ids.price_unit = 123
         self.assertNotEqual(before[1], self.move._gt_snapshot()[1])
 
+    def test_fixed_precision(self):
+        split = self.split()
+        split.allocation_mode = 'fixed'
+        with self.assertRaises(ValidationError):
+            self.payer(split, self.partner_a, percentage=0, requested_amount=55.001)
+        self.payer(split, self.partner_a, percentage=0, requested_amount=55)
+        self.payer(split, self.partner_b, percentage=0, is_remainder=True)
+        self.assertEqual(split.calculate_targets()['gross_targets'], ['55.00', '45.00'])
+
     def test_draft(self):
         split = self.split()
         self.payer(split, self.partner_a)
