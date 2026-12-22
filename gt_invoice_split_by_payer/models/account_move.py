@@ -122,6 +122,10 @@ class AccountMove(models.Model):
                              'purchase_line_id', 'subscription_id', 'pos_order_line_id',
                              'expense_id', 'repair_order_id')):
                 raise ValidationError(_("Document-generated lines and down payments are unsupported."))
+        if len(charges) > 100:
+            raise ValidationError(_("Split at most 100 financial charges per invoice."))
+        if not self.journal_id.active or self.journal_id.type != "sale":
+            raise ValidationError(_("Choose an active sales journal."))
         for line in charges:
             line._gt_check_charge()
         if self.currency_id.compare_amounts(sum(charges.mapped('price_subtotal')), self.amount_untaxed):
@@ -147,4 +151,5 @@ class AccountMove(models.Model):
         })
         payload = json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False)
         return data, hashlib.sha256(payload.encode()).hexdigest()
+
 

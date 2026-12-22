@@ -5,3 +5,5 @@ allocation_user,Allocation evidence,gt.invoice.split.allocation,group_split_user
 split_company,Split companies,gt.invoice.split,,crud,"[('company_id','in',company_ids)]"
 payer_company,Payer companies,gt.invoice.split.payer,,crud,"[('company_id','in',company_ids)]"
 allocation_company,Allocation companies,gt.invoice.split.allocation,,crud,"[('company_id','in',company_ids)]"
+wizard_user,Split preview,gt.invoice.split.wizard,group_split_user,crud,
+wizard_line_user,Split inputs,gt.invoice.split.wizard.line,group_split_user,crud,

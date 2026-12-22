@@ -26,10 +26,10 @@ class AccountMoveLine(models.Model):
         for tax in self.tax_ids:
             parts = tax.invoice_repartition_line_ids.filtered(lambda r: r.repartition_type == 'tax')
             if (not tax.active or tax.type_tax_use != 'sale' or tax.amount_type != 'percent'
-                    or number(tax.amount) <= 0 or tax.price_include or tax.include_base_amount
+                    or number(tax.amount) < 0 or tax.price_include or tax.include_base_amount
                     or tax.tax_exigibility != 'on_invoice' or len(parts) != 1
                     or number(parts.factor_percent) != 100):
-                raise ValidationError(_("Use simple positive, price-excluded percentage sales taxes."))
+                raise ValidationError(_("Use simple nonnegative, price-excluded percentage sales taxes."))
 
     def _gt_snapshot_line(self):
         self.ensure_one()
@@ -43,3 +43,4 @@ class AccountMoveLine(models.Model):
                        t.sequence, sorted(t.invoice_repartition_line_ids.ids))
                       for t in self.tax_ids.sorted('id')],
         })
+
