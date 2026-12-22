@@ -188,15 +188,30 @@ class TestPreview(SplitCase):
 
 
     def test_currency(self):
-        currency = self.env.company.currency_id.sudo()
-        for step in (0.001, .01, .05, 1):
+        currency = self.env['res.currency'].sudo().create(dict(name='XSP', symbol='X', rounding=1))
+        data = self.setup_other_company(currency_id=currency.id)
+        company = data['company']
+        self.billing.sudo().company_ids = [Command.link(company.id)]
+        ctx = dict(allowed_company_ids=company.ids)
+        tax = self.env['account.tax'].with_company(company).create(dict(
+            name='Ten XSP', amount=10, amount_type='percent', type_tax_use='sale'))
+        for step, finer in [(1, .05), (.05, .01), (.01, .001), (.001, .0001)]:
             with self.subTest(step=step):
-                currency.rounding = step
-                w = self.wizard(self.invoice(100, tax_ids=self.ten), (44, 66), 'fixed')
+                self.assertEqual(currency.rounding, step)
+                move = self.env['account.move'].with_company(company).create(dict(
+                    partner_id=self.third.id, move_type='out_invoice', currency_id=currency.id,
+                    invoice_line_ids=[Command.create(dict(name='Job', price_unit=100, quantity=1,
+                        account_id=data['default_account_revenue'].id, tax_ids=[Command.set(tax.ids)]))]))
+                w = self.Split.env['gt.invoice.split.wizard'].with_context(**ctx).create(dict(
+                    source_move_id=move.id, allocation_mode='fixed'))
+                w.env['gt.invoice.split.wizard.line'].create([
+                    dict(wizard_id=w.id, partner_id=p.id, requested_amount=v)
+                    for p, v in [(self.partner_a, 44), (self.second, 66)]])
+                w.action_preview()
                 self.assertEqual(w.preview_state, 'valid', w.validation_message)
                 self.assertEqual(w.payer_line_ids.mapped('gross'), [44, 66])
                 w.billing_responsibility_confirmed = True
-                currency.rounding = .0001
+                currency.rounding = finer
                 w.action_validate()
                 self.assertEqual(w.preview_state, 'stale')
 
