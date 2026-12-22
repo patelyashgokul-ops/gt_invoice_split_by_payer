@@ -41,3 +41,146 @@ class TestPreview(SplitCase):
                 self.assertEqual(w.split_id.validation_snapshot['reconciliation']['charges'][0]['discount'],
                                  20000 if discount else 0)
 
+
+    def test_rates(self):
+        zero = self.ten.copy(dict(name='Preview zero', amount=0))
+        high = self.ten.copy(dict(name='Preview eighteen', amount=18))
+        for rounding in ('round_per_line', 'round_globally'):
+            self.env.company.sudo().tax_calculation_rounding_method = rounding
+            for taxes, total in ((zero, 100), (high, 118), (high | self.ten, 128)):
+                with self.subTest(rounding=rounding, taxes=taxes):
+                    w = self.wizard(self.invoice(tax_ids=taxes))
+                    self.assertEqual(w.preview_state, 'valid', w.validation_message)
+                    self.assertEqual(w.proposed_gross, total)
+                    self.assertEqual(w.proposed_tax, total - 100)
+
+    def test_rounding(self):
+        self.env.company.sudo().tax_calculation_rounding_method = 'round_per_line'
+        w = self.wizard(self.invoice(.10, tax_ids=self.ten), (.06, .05), 'fixed')
+        self.assertEqual(w.preview_state, 'invalid')
+        self.assertIn('rounding', w.validation_message)
+        self.assertEqual(w.payer_line_ids.mapped('target'), [.06, .05])
+        self.assertLessEqual(w._calculate()['attempts'], 48)
+        with self.assertRaises(ValidationError):
+            w.action_validate()
+        w = self.wizard(self.invoice(.07, tax_ids=self.ten), (20, 80))
+        self.assertEqual(w.preview_state, 'valid', w.validation_message)
+        self.assertEqual(w.payer_line_ids.mapped('gross'), [.02, .06])
+        self.assertEqual(w._calculate()['attempts'], 1)
+
+    def test_changed(self):
+        for field, value in [('quantity', 2), ('discount', 20), ('price_unit', 150)]:
+            w = self.wizard(self.invoice())
+            w.billing_responsibility_confirmed = True
+            w.source_move_id.invoice_line_ids.write({field: value})
+            w.action_validate()
+            self.assertEqual(w.preview_state, 'stale')
+            self.assertFalse(w.split_id)
+        w = self.wizard(self.invoice(tax_ids=self.ten))
+        w.billing_responsibility_confirmed = True
+        self.ten.amount = 11
+        w.action_validate()
+        self.assertEqual(w.preview_state, 'stale')
+        w = self.wizard(self.move)
+        w.payer_line_ids[-1].partner_id = self.third
+        self.assertEqual(w.preview_state, 'stale')
+        w.action_preview()
+        w.allocation_mode = 'fixed'
+        self.assertEqual(w.preview_state, 'stale')
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'invalid')
+
+    def test_mapping(self):
+        move = self.invoice(tax_ids=self.ten)
+        w = self.wizard(move)
+        fp = self.env['account.fiscal.position'].create({'name': 'Equivalent'})
+        self.second.property_account_position_id = fp
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        self.assertEqual(w.preview_state, 'stale')
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'valid', w.validation_message)
+        term = self.env.ref('account.account_payment_term_30days')
+        self.second.property_payment_term_id = term
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        self.assertEqual(w.preview_state, 'stale')
+        w.action_preview()
+        self.assertEqual(w._calculate()['configuration']['payers'][1]['invoice']['invoice_payment_term_id'], term.id)
+        w.payer_line_ids[-1].partner_id = self.partner_b
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'invalid')
+        self.assertIn('partner_b', w.validation_message)
+        w.payer_line_ids[-1].partner_id = self.second
+        fp.account_ids = [Command.create(dict(account_src_id=move.invoice_line_ids.account_id.id,
+                                              account_dest_id=self.company_data['default_account_expense'].id))]
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'invalid', w.validation_message)
+
+    def test_protection(self):
+        from odoo.tests import new_test_user
+        w = self.wizard(self.move)
+        other = new_test_user(self.env(su=True), login='previewother', company_id=self.env.company.id,
+            company_ids=[Command.set(self.env.company.ids)],
+            groups='base.group_user,account.group_account_invoice,gt_invoice_split_by_payer.group_split_user')
+        with self.assertRaises(AccessError):
+            w.with_user(other).action_preview()
+        with self.assertRaises(AccessError):
+            self.move.action_gt_split()
+        for record, vals in [(w, dict(source_move_id=self.invoice().id)), (w, dict(preview_fingerprint='fake')),
+                             (w, dict(proposed_tax=9)), (w.payer_line_ids, dict(gross=1))]:
+            with self.assertRaises(AccessError):
+                record.with_context(internal=True).write(vals)
+        with self.assertRaises(AccessError):
+            self.Split.env[w._name].with_context(default_preview_fingerprint='x').create({'source_move_id': self.move.id})
+        with self.assertRaises(ValidationError):
+            w.action_validate()
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        for vals in (dict(validation_snapshot={}), dict(state='validated'), dict(validated_by_id=False)):
+            with self.assertRaises(AccessError):
+                w.split_id.write(vals)
+        with self.assertRaises(AccessError):
+            w.split_id.payer_ids.write(dict(percentage=12))
+
+    def test_side_effects(self):
+        move = self.invoice(tax_ids=self.ten)
+        def evidence():
+            return (move._gt_snapshot(), move.line_ids.ids, move.name, move.state,
+                    [self.env[m].sudo().search_count([]) for m in
+                     ('account.move', 'account.move.line', 'account.payment', 'mail.mail')],
+                    move.journal_id.id, move.highest_name)
+        before = evidence()
+        w = self.wizard(move)
+        first = w.preview_fingerprint
+        w.action_preview()
+        self.assertEqual(first, w.preview_fingerprint)
+        self.assertFalse(move.with_user(self.billing).gt_source_split_ids)
+        w.billing_responsibility_confirmed = True
+        with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+            w.action_validate()
+            self.assertTrue(w.split_id)
+            raise RuntimeError()
+        self.assertFalse(w.split_id)
+        w.action_validate()
+        self.assertEqual(before, evidence())
+        self.assertFalse(move._gt_has_split_link())
+
+    def test_limit(self):
+        import logging
+        import time
+        partners = self.env['res.partner'].create([dict(name=f'Preview {i}') for i in range(50)])
+        line = dict(name='Project', price_unit=100, account_id=self.company_data['default_account_revenue'].id,
+                    tax_ids=[Command.set(self.ten.ids)])
+        move = self._create_invoice(invoice_line_ids=[Command.create(line.copy()) for i in range(100)])
+        w = self.Split.env['gt.invoice.split.wizard'].create(dict(source_move_id=move.id,
+            payer_line_ids=[Command.create(dict(partner_id=p.id, percentage=2)) for p in partners]))
+        start = time.perf_counter()
+        w.action_preview()
+        logging.getLogger(__name__).info('50 payers x 100 charges preview %.3fs', time.perf_counter() - start)
+        self.assertEqual(w.preview_state, 'valid', w.validation_message)
+        self.assertEqual(w.proposed_gross, 11000)
+        move.invoice_line_ids = [Command.create(line)]
+        with self.assertRaises(ValidationError):
+            move.with_user(self.billing).action_gt_split()
+
