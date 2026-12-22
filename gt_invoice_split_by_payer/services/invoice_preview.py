@@ -114,6 +114,8 @@ def native(move, money):
     totals = [money(summary[k + '_amount_currency']) for k in ('base', 'tax', 'total')]
     rows = [(money(-vals['amount_currency']), sorted(base['tax_tag_ids'].ids))
             for base, vals in accounting['base_lines_to_update']]
+    if move.id:
+        rows = [r for _, r in sorted((b['record'].id, r) for b, r in zip(bases, rows, strict=True))]
     return totals, buckets, rows
 
 
@@ -127,7 +129,7 @@ def representation(line, amount, precision):
             raise ValidationError(_("Adjust shares to preserve product quantity for %s.", name))
         qty = 1
         price = float(amount * 100 / (100 - number(line.discount)))
-        name = _("Allocated charge: %s (original %s × %s)", name, line.quantity, line.price_unit)
+        name = line.env._("Allocated charge: %s (original %s × %s)", name, line.quantity, line.price_unit)
     return dict(display_type='product', name=str(name), product_id=line.product_id.id,
                 product_uom_id=line.product_uom_id.id, account_id=line.account_id.id,
                 tax_ids=[Command.set(sorted(line.tax_ids.ids))], analytic_distribution=line.analytic_distribution,
@@ -229,8 +231,10 @@ def preview(move, mode, payers):
                 configuration=settings, configuration_fingerprint=digest(settings), proposals=results,
                 reconciliation=check, attempts=attempts, increment=str(step),
                 errors=[] if check['valid'] else [
-                    str(_("No exact split found within rounding limits. Adjust gross amounts or percentages and recalculate."))])
+                    move.env._("No exact split found within rounding limits. Adjust gross amounts or percentages and recalculate.")])
     data['fingerprint'] = digest(data)
     return data
+
+
 
 

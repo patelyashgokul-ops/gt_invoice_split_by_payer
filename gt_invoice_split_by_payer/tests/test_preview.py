@@ -94,6 +94,7 @@ class TestPreview(SplitCase):
         move = self.invoice(tax_ids=self.ten)
         w = self.wizard(move)
         fp = self.env['account.fiscal.position'].create({'name': 'Equivalent'})
+        self.ten.fiscal_position_ids = [Command.link(fp.id)]
         self.second.property_account_position_id = fp
         w.billing_responsibility_confirmed = True
         w.action_validate()
@@ -183,4 +184,56 @@ class TestPreview(SplitCase):
         move.invoice_line_ids = [Command.create(line)]
         with self.assertRaises(ValidationError):
             move.with_user(self.billing).action_gt_split()
+
+
+
+    def test_currency(self):
+        currency = self.env.company.currency_id.sudo()
+        for step in (0.001, .01, .05, 1):
+            with self.subTest(step=step):
+                currency.rounding = step
+                w = self.wizard(self.invoice(100, tax_ids=self.ten), (44, 66), 'fixed')
+                self.assertEqual(w.preview_state, 'valid', w.validation_message)
+                self.assertEqual(w.payer_line_ids.mapped('gross'), [44, 66])
+                w.billing_responsibility_confirmed = True
+                currency.rounding = .0001
+                w.action_validate()
+                self.assertEqual(w.preview_state, 'stale')
+
+    def test_unsupported(self):
+        for values in [dict(amount_type='fixed'), dict(price_include_override='tax_included'),
+                       dict(include_base_amount=True), dict(amount=-10), dict(amount_type='group')]:
+            with self.subTest(values=values):
+                tax = self.ten.copy(dict(values, name='Trial ' + str(values)))
+                with self.assertRaises(ValidationError):
+                    self.invoice(tax_ids=tax).with_user(self.billing).action_gt_split()
+        term = self.env['account.payment.term'].create(dict(name='Early', early_discount=True))
+        self.second.property_payment_term_id = term
+        self.assertEqual(self.wizard(self.move).preview_state, 'invalid')
+        cash = self.env['account.cash.rounding'].create(dict(name='Coin', rounding=.05, strategy='biggest_tax'))
+        with self.assertRaises(ValidationError):
+            self.invoice(invoice_cash_rounding_id=cash).with_user(self.billing).action_gt_split()
+
+    def test_restricted_source(self):
+        w = self.wizard(self.move)
+        other = self.env['res.company'].sudo().create({'name': 'Outside'})
+        payer = self.env['res.partner'].sudo().create(dict(name='Foreign', company_id=other.id))
+        with self.assertRaises((AccessError, ValidationError)):
+            w.payer_line_ids[0].partner_id = payer
+        self.env['ir.access'].sudo().create({
+            'name': 'Restricted draft', 'model_id': self.env['ir.model']._get_id('account.move'),
+            'operation': 'crud', 'domain': str([('id', '!=', self.move.id)])})
+        with self.assertRaises(AccessError):
+            w.read(['source_gross'])
+        with self.assertRaises(AccessError):
+            w.action_preview()
+
+    def test_analytic(self):
+        plan = self.env['account.analytic.plan'].sudo().create(dict(name='Projects test'))
+        analytic = self.env['account.analytic.account'].sudo().create(dict(name='Site', plan_id=plan.id))
+        self.move.invoice_line_ids.analytic_distribution = {str(analytic.id): 100}
+        w = self.wizard(self.move)
+        for proposal in w._calculate()['proposals']:
+            self.assertEqual(proposal['lines'][0]['values']['analytic_distribution'], {str(analytic.id): 100})
+            self.assertEqual(proposal['lines'][0]['net'], 50)
 

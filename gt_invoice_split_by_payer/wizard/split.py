@@ -51,7 +51,7 @@ class Guard(models.AbstractModel):
         domain = Domain('source_move_id', 'any', move._access_domain('read') & move._access_domain('write'))
         if self._name.endswith('.line'):
             domain = Domain('wizard_id', 'any', domain)
-        return super()._access_domain(operation) & domain
+        return super()._access_domain(operation) & domain & Domain('create_uid', '=', self.env.uid)
 
     def _add_missing_default_values(self, values):
         vals = super()._add_missing_default_values(values)
@@ -247,3 +247,4 @@ class Line(models.TransientModel):
     @api.ondelete(at_uninstall=False)
     def _on_remove(self):
         self.wizard_id._invalidate_preview()
+
