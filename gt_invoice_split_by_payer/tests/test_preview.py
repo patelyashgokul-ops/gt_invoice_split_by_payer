@@ -9,6 +9,7 @@ class TestPreview(SplitCase):
         super().setUpClass()
         cls.ten = cls.tax_sale_a.copy(dict(name='Preview ten', amount_type='percent', amount=10,
                                            include_base_amount=False))
+        cls.second = cls.env['res.partner'].create({'name': 'Second payer'})
         cls.third = cls.env['res.partner'].create({'name': 'Third payer'})
 
     def wizard(self, move, shares=(50, 50), mode='percentage'):
@@ -17,7 +18,7 @@ class TestPreview(SplitCase):
         key = 'percentage' if mode == 'percentage' else 'requested_amount'
         wizard.write(dict(allocation_mode=mode, payer_line_ids=[
             Command.create({'partner_id': p.id, key: s or 0, 'is_remainder': s is None})
-            for p, s in zip((self.partner_a, self.partner_b, self.third), shares)]))
+            for p, s in zip((self.partner_a, self.second, self.third), shares)]))
         wizard.action_preview()
         return wizard
 
@@ -39,3 +40,4 @@ class TestPreview(SplitCase):
                 self.assertEqual(w.split_id.state, 'validated')
                 self.assertEqual(w.split_id.validation_snapshot['reconciliation']['charges'][0]['discount'],
                                  20000 if discount else 0)
+

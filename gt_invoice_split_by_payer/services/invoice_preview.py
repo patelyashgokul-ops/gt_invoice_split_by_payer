@@ -5,7 +5,10 @@ from collections import Counter
 from decimal import Decimal
 from itertools import islice
 
-from odoo import Command, fields, _
+from odoo import Command, fields
+from odoo.tools.translate import LazyTranslate
+
+_ = LazyTranslate(__name__)
 from odoo.exceptions import ValidationError
 from odoo.tools import float_round
 
@@ -229,3 +232,4 @@ def preview(move, mode, payers):
                     _("No exact split found within rounding limits. Adjust gross amounts or percentages and recalculate.")])
     data['fingerprint'] = digest(data)
     return data
+
