@@ -121,7 +121,7 @@ class Wizard(models.TransientModel):
         self.lock_for_update()
         if self.split_id:
             raise AccessError(_("Open a new wizard to revise a validated split."))
-        for wizard in self.filtered('preview_fingerprint'):
+        for wizard in self.filtered(lambda r: r.preview_state in ('valid', 'invalid')):
             super(Guard, wizard).write(dict(preview_state='stale', preview_fingerprint=False,
                 validation_message=_("Allocation changed. Calculate again."), billing_responsibility_confirmed=False))
 
@@ -148,6 +148,8 @@ class Wizard(models.TransientModel):
         self.lock_for_update()
         if self.split_id:
             raise AccessError(_("This validation is complete."))
+        if self.company_id not in self.env.companies or not authorized(self.env):
+            raise AccessError(_("Select an authorized billing company."))
         clean = self.with_context({}, allowed_company_ids=self.env.companies.ids).with_company(self.company_id)
         clean.payer_line_ids.check_access('read')
         return preview(clean.source_move_id, clean.allocation_mode, clean.payer_line_ids)
@@ -191,7 +193,7 @@ class Wizard(models.TransientModel):
         with self.env.cr.savepoint():
             split = self.env['gt.invoice.split'].with_context({}, allowed_company_ids=self.env.companies.ids).with_company(
                 self.company_id).create(dict(source_move_id=self.source_move_id.id, company_id=self.company_id.id,
-                    allocation_mode=self.allocation_mode, payer_ids=[Command.create(v) for v in data['inputs']]))
+                    allocation_mode=self.allocation_mode, payer_ids=[Command.create({k: v[k] for k in Line._allowed}) for v in data['inputs']]))
             split._seal(data)
             super(Guard, self).write({'split_id': split.id})
         return self._open()
@@ -247,5 +249,7 @@ class Line(models.TransientModel):
 
     @api.ondelete(at_uninstall=False)
     def _on_remove(self):
+        # Parent deletion is handled by the foreign key. Direct line deletion
+        # must invalidate the owning wizard as well.
         self.wizard_id._invalidate_preview()
 

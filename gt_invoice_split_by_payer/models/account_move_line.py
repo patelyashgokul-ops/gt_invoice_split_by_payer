@@ -17,7 +17,9 @@ class AccountMoveLine(models.Model):
 
     def _gt_check_charge(self):
         product = self.product_id
-        if product and (product.is_storable or product.type not in ('service', 'consu')):
+        if not self.account_id.active or self.account_id.currency_id and self.account_id.currency_id != self.currency_id:
+            raise ValidationError(_("Use active income accounts compatible with the invoice currency."))
+        if product and (not product.active or product.is_storable or product.type not in ('service', 'consu')):
             raise ValidationError(_("Use service or non-stock charges only."))
         if (number(self.quantity) <= 0 or number(self.price_unit) <= 0
                 or number(self.price_subtotal) <= 0 or not 0 <= number(self.discount) < 100
@@ -25,7 +27,8 @@ class AccountMoveLine(models.Model):
             raise ValidationError(_("Use positive income lines with discounts below 100 percent."))
         for tax in self.tax_ids:
             parts = tax.invoice_repartition_line_ids.filtered(lambda r: r.repartition_type == 'tax')
-            if (not tax.active or tax.type_tax_use != 'sale' or tax.amount_type != 'percent'
+            if (any(not account.active or self.company_id not in account.company_ids
+                    for account in parts.account_id) or not tax.active or tax.type_tax_use != 'sale' or tax.amount_type != 'percent'
                     or number(tax.amount) < 0 or tax.price_include or tax.include_base_amount
                     or tax.tax_exigibility != 'on_invoice' or len(parts) != 1
                     or number(parts.factor_percent) != 100):

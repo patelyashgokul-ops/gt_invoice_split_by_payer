@@ -2,18 +2,18 @@
 import hashlib
 import json
 from collections import Counter
-from decimal import Decimal
 from itertools import islice
 
 from odoo import Command, fields
 from odoo.tools.translate import LazyTranslate
 
-_ = LazyTranslate(__name__)
 from odoo.exceptions import ValidationError
 from odoo.tools import float_round
 
 from .allocation_engine import allocate, number, units, Share
 from ..models.account_move import canonical
+
+_ = LazyTranslate(__name__)
 
 
 def digest(data):
@@ -30,6 +30,7 @@ def partner_check(partner, company):
 def configuration(move, payer, charges):
     company = move.company_id
     partner_check(payer, company)
+    payer = payer.with_company(company)
     commercial = payer.commercial_partner_id
     partner_check(commercial, company)
     addresses = payer.address_get(['invoice', 'delivery'])
@@ -111,6 +112,9 @@ def native(move, money):
             actual[key] -= money(row['amount_currency'])
         if actual != buckets:
             raise ValidationError(_("Source tax entries differ from native calculation. Review accounts, tags and amounts."))
+    for subtotal in summary['subtotals']:
+        for group in subtotal['tax_groups']:
+            buckets[f"group:{group['id']}"] += money(group['tax_amount_currency'])
     totals = [money(summary[k + '_amount_currency']) for k in ('base', 'tax', 'total')]
     rows = [(money(-vals['amount_currency']), sorted(base['tax_tag_ids'].ids))
             for base, vals in accounting['base_lines_to_update']]
@@ -137,7 +141,10 @@ def representation(line, amount, precision):
 
 
 def preview(move, mode, payers):
+    move.check_access('read')
     company = move.company_id
+    if company not in move.env.companies:
+        raise ValidationError(_("Select the source company."))
     charges = move._gt_check_source(company)
     currency = move.currency_id
     step = number(currency.rounding)
@@ -152,6 +159,10 @@ def preview(move, mode, payers):
                    is_remainder=p.is_remainder, sequence=p.sequence) for p in payers]
     plan = allocate(mode, move.amount_total, charges.mapped('price_subtotal'),
                     [Share(p.percentage, p.requested_amount, p.is_remainder) for p in payers], currency.rounding)
+    if mode == 'percentage':
+        residual = 100 - sum(number(p.percentage) for p in payers)
+        for request in inputs:
+            request['effective_percentage'] = float(residual) if request['is_remainder'] else request['percentage']
     configs = [configuration(move, p.partner_id, charges) for p in payers]
     if len({c['commercial'] for c in configs}) != len(payers):
         raise ValidationError(_("Choose distinct commercial billing entities."))
@@ -160,6 +171,10 @@ def preview(move, mode, payers):
     settings = dict(payers=configs, rounding=company.tax_calculation_rounding_method,
                     quantity_digits=digits, display_price_digits=precision('Product Price'),
                     taxes=[tax_definition(t) for t in charges.tax_ids.sorted('id')])
+    settings['country'] = company.account_fiscal_country_id.id
+    settings['vat_disabled'] = company.vat_disabled
+    settings['source_terms'] = [(r.id, r.value, r.value_amount, r.delay_type, r.days_next_month, r.nb_days)
+                                for r in move.invoice_payment_term_id.line_ids.sorted('id')]
     source, fingerprint = move._gt_snapshot()
     original = list(map(money, (move.amount_untaxed, move.amount_tax, move.amount_total)))
     calculated, expected, source_rows = native(move, money)
@@ -185,6 +200,10 @@ def preview(move, mode, payers):
             if net != units(column[j], step) or tags != source_rows[j][1]:
                 raise ValidationError(_("Native charge rounding or reporting tags changed. Adjust the allocation."))
             entry['net'] = float(step * net)
+            # Restrict analytics to exact shares. Splitting fractional units can
+            # move the residual between plans when Odoo prepares analytic items.
+            entry['analytic_units'] = {k: str(net * number(v) / 100)
+                                       for k, v in (entry['values']['analytic_distribution'] or {}).items()}
         return dict(lines=lines, totals=amounts(totals), buckets=dict(buckets), target=float(step * targets[i]),
                     difference=float(step * (totals[2] - targets[i])))
 
@@ -193,18 +212,25 @@ def preview(move, mode, payers):
     def reconcile():
         totals = [sum(map(money, group)) for group in zip(*(r['totals'] for r in results))]
         buckets, discounts, nets = Counter(), Counter(), Counter()
+        analytic = Counter()
         for result in results:
             buckets.update(result['buckets'])
             for row in result['lines']:
                 discounts[row['source']] += row['discount_units']
                 nets[row['source']] += money(row['net'])
+                for key, amount in row['analytic_units'].items():
+                    value = number(amount)
+                    if value == value.to_integral_value():
+                        analytic[row['source'], key] += int(value)
         checks = [dict(source=line.id, net=nets[line.id], discount=discounts[line.id],
                        expected_net=money(line.price_subtotal),
                        expected_discount=money(number(line.quantity)*number(line.price_unit)*number(line.discount)/100),
-                       analytic=line.analytic_distribution) for line in charges]
+                       analytic=line.analytic_distribution,
+                       analytic_valid=all(analytic[line.id, k] == money(line.price_subtotal) * number(v) / 100
+                                          for k, v in (line.analytic_distribution or {}).items())) for line in charges]
         diff = [a-b for a, b in zip(totals, original)]
         valid = (not any(diff) and buckets == expected and all(not r['difference'] for r in results)
-                 and all(r['net'] == r['expected_net'] and r['discount'] == r['expected_discount'] for r in checks))
+                 and all(r['analytic_valid'] and r['net'] == r['expected_net'] and r['discount'] == r['expected_discount'] for r in checks))
         return dict(valid=valid, totals=amounts(totals), differences=amounts(diff), charges=checks,
                     expected_buckets=dict(expected), proposed_buckets=dict(buckets))
 

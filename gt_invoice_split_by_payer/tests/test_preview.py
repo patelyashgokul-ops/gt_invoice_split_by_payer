@@ -252,3 +252,62 @@ class TestPreview(SplitCase):
             self.assertEqual(proposal['lines'][0]['values']['analytic_distribution'], {str(analytic.id): 100})
             self.assertEqual(proposal['lines'][0]['net'], 50)
 
+
+    def test_wrong_components_and_partial_failure(self):
+        from unittest.mock import patch
+        from ..services import invoice_preview
+        native = invoice_preview.native
+        move = self.invoice(tax_ids=self.ten)
+        w = self.wizard(move)
+        before = move._gt_snapshot()
+        count = self.env['account.move'].search_count([])
+
+        def shifted(draft, money):
+            totals, buckets, rows = native(draft, money)
+            if not draft.id:
+                totals[0] -= 1
+                totals[1] += 1
+            return totals, buckets, rows
+
+        with patch.object(invoice_preview, 'native', shifted):
+            w.action_preview()
+            self.assertEqual(w.preview_state, 'invalid')
+            self.assertEqual(w.delta_gross, 0)
+            self.assertEqual(w.delta_tax, .02)
+            self.assertEqual(w.delta_net, -.02)
+
+        def partial(draft, money):
+            if not draft.id and draft.partner_id == self.second:
+                raise ValidationError('Second payer failure')
+            return native(draft, money)
+
+        with patch.object(invoice_preview, 'native', partial):
+            w.action_preview()
+            self.assertEqual(w.preview_state, 'invalid')
+            self.assertIn('Second payer failure', w.validation_message)
+        self.assertEqual(before, move._gt_snapshot())
+        self.assertEqual(count, self.env['account.move'].search_count([]))
+
+    def test_tax_evidence(self):
+        move = self.invoice(tax_ids=self.ten)
+        w = self.wizard(move)
+        part = self.ten.invoice_repartition_line_ids.filtered(lambda r: r.repartition_type == 'tax')
+        tag = self.env['account.account.tag'].create(dict(name='Preview tag', applicability='taxes'))
+        part.tag_ids = [Command.link(tag.id)]
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        self.assertEqual(w.preview_state, 'stale')
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'invalid')
+        part.tag_ids = [Command.unlink(tag.id)]
+        part.account_id = self.company_data['default_account_expense']
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'invalid')
+
+    def test_receivable(self):
+        self.second.property_account_receivable_id = False
+        self.assertFalse(self.second.property_account_receivable_id)
+        w = self.wizard(self.move)
+        self.assertEqual(w.preview_state, 'invalid')
+        self.assertIn('receivable', w.validation_message)
+
