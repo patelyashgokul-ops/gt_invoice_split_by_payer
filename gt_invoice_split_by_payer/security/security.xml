@@ -1,0 +1,9 @@
+<odoo>
+    <record id="group_split_user" model="res.groups">
+        <field name="name">Invoice Split User</field>
+    </record>
+    <record id="group_split_manager" model="res.groups">
+        <field name="name">Invoice Split Manager</field>
+        <field name="implied_ids" eval="[(4, ref('group_split_user'))]"/>
+    </record>
+</odoo>

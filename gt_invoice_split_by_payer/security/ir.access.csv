@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+split_user,Split configuration,gt.invoice.split,group_split_user,crud,
+payer_user,Payer configuration,gt.invoice.split.payer,group_split_user,crud,
+allocation_user,Allocation evidence,gt.invoice.split.allocation,group_split_user,r,
+split_company,Split companies,gt.invoice.split,,crud,"[('company_id','in',company_ids)]"
+payer_company,Payer companies,gt.invoice.split.payer,,crud,"[('company_id','in',company_ids)]"
+allocation_company,Allocation companies,gt.invoice.split.allocation,,crud,"[('company_id','in',company_ids)]"
