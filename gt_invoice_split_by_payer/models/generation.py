@@ -198,3 +198,9 @@ class Split(models.Model):
         return children._get_records_action(context={'create': False})
 
 
+
+    original_total = fields.Monetary(compute='_original')
+
+    def _original(self):
+        for split in self:
+            split.original_total = float(split.source_snapshot['gross']) if split.source_snapshot else split.source_move_id.amount_total

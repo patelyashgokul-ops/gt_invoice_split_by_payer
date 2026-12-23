@@ -7,3 +7,4 @@ payer_company,Payer companies,gt.invoice.split.payer,,crud,"[('company_id','in',
 allocation_company,Allocation companies,gt.invoice.split.allocation,,crud,"[('company_id','in',company_ids)]"
 wizard_user,Split preview,gt.invoice.split.wizard,group_split_user,crud,
 wizard_line_user,Split inputs,gt.invoice.split.wizard.line,group_split_user,crud,
+reverse_manager,Reverse invoice split,gt.invoice.split.reverse.wizard,group_split_manager,crud,"[('split_id.company_id','in',company_ids)]"
