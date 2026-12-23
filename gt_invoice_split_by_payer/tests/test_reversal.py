@@ -87,6 +87,10 @@ class TestReversal(test_generation.test_preview.SplitCase):
         child = children[0]
         report = self.env['ir.actions.report']
         for fn in (child._portal_ensure_token, child.action_print_pdf, child.action_move_download_all,
+                   lambda: child._get_invoice_legal_documents('ubl', True),
+                   lambda: child._get_invoice_legal_documents('pdf', True),
+                   lambda: child._get_invoice_legal_documents_all(True),
+                   child._get_move_zip_export_docs, child.preview_invoice,
                    child.action_invoice_download_pdf, child.action_invoice_sent,
                    lambda: child.write(dict(access_token='key')),
                    lambda: child.write(dict(posted_before=False)),
@@ -99,6 +103,10 @@ class TestReversal(test_generation.test_preview.SplitCase):
         child.action_post()
         self.assertTrue(child.posted_before)
         self.assertTrue(child._portal_ensure_token())
+        self.assertTrue(child.action_send_and_print())
+        queued = self.env['mail.mail'].sudo().create(dict(model='account.move', res_id=child.id,
+            subject='Posted invoice', email_to='example@example.invalid'))
+        self.assertEqual(queued.state, 'outgoing')
         self.assertTrue(report._render_qweb_html('account.account_invoices', child.ids)[0])
         with self.assertRaises(UserError):
             reverse.action_confirm()

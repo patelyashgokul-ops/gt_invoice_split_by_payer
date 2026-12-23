@@ -42,7 +42,7 @@ class Move(models.Model):
         if {'gt_role', 'gt_revision'} & vals.keys():
             raise AccessError(_("Split status is protected."))
         if vals.keys() & {'access_token', 'sending_data', 'is_move_sent', 'invoice_pdf_report_file',
-                          'matched_payment_ids', 'payment_state'}:
+                          'matched_payment_ids', 'payment_state', 'ubl_cii_xml_file'}:
             self._gt_require_posted()
         if vals.get('reversed_entry_id'):
             self.browse(vals['reversed_entry_id'])._gt_require_posted()

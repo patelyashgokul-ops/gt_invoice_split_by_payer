@@ -130,8 +130,8 @@
     <field name="arch" type="xml">
       <form string="Reverse Invoice Split">
         <field name="currency_id" invisible="1"/>
-        <group><group><field name="split_id"/><field name="source_move_id"/><field name="payer_invoice_count"/></group>
-        <group><field name="original_amount_total"/><field name="generated_amount_total"/></group></group>
+        <group><group><field name="split_id"/><field name="source_move_id" string="Original Invoice"/><field name="payer_invoice_count" string="Payer Invoices"/></group>
+        <group><field name="original_amount_total"/><field name="generated_amount_total" string="Generated Total"/></group></group>
         <div class="alert alert-danger" role="alert" invisible="not blocking_message"><field name="blocking_message" nolabel="1"/></div>
         <div invisible="blocking_message">
           <div class="alert alert-warning" role="alert">This operation cancels all generated draft payer invoices and restores the original invoice to draft. Historical split evidence is retained. This action is unavailable if any payer invoice has been posted, paid or issued.</div>

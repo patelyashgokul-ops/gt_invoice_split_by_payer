@@ -14,6 +14,18 @@ class Move(models.Model):
         self._gt_require_posted()
         return super()._portal_ensure_token()
 
+    def _get_invoice_legal_documents(self, filetype, allow_fallback=False):
+        self._gt_require_posted()
+        return super()._get_invoice_legal_documents(filetype, allow_fallback=allow_fallback)
+
+    def _get_invoice_legal_documents_all(self, allow_fallback=False):
+        self._gt_require_posted()
+        return super()._get_invoice_legal_documents_all(allow_fallback=allow_fallback)
+
+    def _get_move_zip_export_docs(self):
+        self._gt_require_posted()
+        return super()._get_move_zip_export_docs()
+
     def action_print_pdf(self):
         self._gt_require_posted()
         return super().action_print_pdf()

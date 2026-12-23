@@ -164,6 +164,17 @@ class TestGeneration(test_preview.SplitCase):
             w.action_generate()
             logging.getLogger(__name__).info('Generated %d x %d in %.3fs', count, size, time.perf_counter() - start)
             self.assertEqual(len(w.split_id.allocation_ids), count * size)
+            if count == 50:
+                self.env.user.sudo().write(dict(group_ids=[Command.link(self.env.ref(
+                    'gt_invoice_split_by_payer.group_split_manager').id)]))
+                reverse = self.env['gt.invoice.split.reverse.wizard'].create(dict(
+                    split_id=w.split_id.id, reversal_reason='Correct batch', confirm_full_batch=True,
+                    confirm_no_external_issuance=True))
+                start = time.perf_counter()
+                reverse.action_confirm()
+                logging.getLogger(__name__).info('Reversed %d x %d in %.3fs', count, size, time.perf_counter() - start)
+                self.assertEqual(move.state, 'draft')
+                self.assertEqual(len(w.split_id.allocation_ids), count * size)
 
     def test_company_context(self):
         data = self.setup_other_company()
