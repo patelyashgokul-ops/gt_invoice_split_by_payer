@@ -214,3 +214,71 @@ class TestGeneration(test_preview.SplitCase):
             other.action_generate()
         self.assertEqual(other.split_id.state, 'validated')
         self.assertFalse(other.split_id.payer_ids.generated_move_id)
+
+    def test_actual_drift(self):
+        w = self.validated()
+        cls = type(w.source_move_id)
+        create = cls.create
+        for change in (dict(price_unit=90), dict(tax_ids=[Command.clear()])):
+            def alter(model, vals):
+                child = create(model, vals)
+                child.invoice_line_ids.write(change)
+                return child
+            with patch.object(cls, 'create', alter), self.assertRaises(ValidationError):
+                w.action_generate()
+            self.assertEqual(w.source_move_id.state, 'draft')
+            self.assertFalse(w.split_id.payer_ids.generated_move_id)
+
+    def test_link_and_state_rollback(self):
+        w = self.validated()
+        cls = type(w.source_move_id)
+        mark = cls._gt_mark
+        def after_cancel(move, role):
+            mark(move, role)
+            if role == 'source':
+                raise ValidationError('after cancellation')
+        with patch.object(cls, '_gt_mark', after_cancel), self.assertRaisesRegex(ValidationError, 'after cancellation'):
+            w.action_generate()
+        self.assertFalse(w.source_move_id.gt_role)
+        self.assertEqual(w.source_move_id.state, 'draft')
+        with patch.object(cls, 'action_gt_details', side_effect=ValidationError('return action')), self.assertRaisesRegex(
+                ValidationError, 'return action'):
+            w.action_generate()
+        self.assertFalse(w.source_move_id.gt_role)
+        self.assertFalse(w.split_id.generation_snapshot)
+        self.assertEqual(w.split_id.state, 'validated')
+        self.assertFalse(w.split_id.allocation_ids)
+        w.action_generate()
+
+    def test_integrity_matrix(self):
+        w = self.validated()
+        source = w.source_move_id
+        attachment = self.env['ir.attachment'].create(dict(name='Private', raw=b'private',
+            res_model='account.move', res_id=source.id))
+        w.with_context(skip_security=True, default_partner_id=self.third.id).action_generate()
+        children = w.split_id.payer_ids.generated_move_id
+        child = children[0]
+        self.assertNotEqual(child.partner_id, self.third)
+        self.assertEqual(attachment.res_id, source.id)
+        self.assertFalse(attachment.search_count([('res_model','=','account.move'),
+            ('res_id','in',children.ids), ('name','=','Private')]))
+        self.assertFalse(any(children.mapped('name')))
+        for record, changes in (
+            (child, dict(partner_id=self.third.id, company_id=False, currency_id=False, fiscal_position_id=False,
+                         invoice_payment_term_id=False, amount_total=42)),
+            (child.invoice_line_ids, dict(quantity=5, discount=6, account_id=False,
+                 tax_ids=[Command.clear()], analytic_distribution=False, move_id=source.id)),
+            (w.split_id, dict(state='reversed', generation_snapshot={}, generated_by_id=False)),
+            (w.split_id.payer_ids[0], dict(generated_move_id=False, partner_id=self.third.id)),
+        ):
+            for field, value in changes.items():
+                with self.subTest(field=field), self.assertRaises((AccessError, ValidationError)):
+                    record.with_context(internal=True, _gt_evidence=True).write({field: value})
+        with self.assertRaises(ValidationError):
+            child.invoice_line_ids.copy(dict(move_id=child.id))
+        with self.assertRaises(AccessError):
+            child.with_env(self.env).action_gt_original()
+        child.message_post(body='Internal review', subtype_xmlid='mail.mt_note')
+        child.with_env(self.env).action_post()
+        self.assertTrue(child.name)
+        self.assertEqual(set(children[1:].mapped('state')), {'draft'})
