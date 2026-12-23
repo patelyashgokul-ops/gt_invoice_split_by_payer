@@ -7,7 +7,7 @@ class TestSplitModels(SplitCase):
     def test_manifest(self):
         manifest = Manifest.for_addon('gt_invoice_split_by_payer')
         for key, expected in {
-            'version': '20.0.3.0.0', 'license': 'OPL-1', 'author': 'Golok Technology',
+            'version': '20.0.4.0.0', 'license': 'OPL-1', 'author': 'Golok Technology',
             'price': 69, 'currency': 'USD', 'depends': ['account'], 'installable': True,
         }.items():
             with self.subTest(key=key):

@@ -156,13 +156,15 @@ class InvoiceSplit(models.Model):
     validation_snapshot = fields.Json(readonly=True, copy=False)
     validation_fingerprint = fields.Char(readonly=True, copy=False)
 
+    source_revision = fields.Integer(readonly=True, copy=False)
+
     def _seal(self, result):
         self.ensure_one()
         self._require_draft()
         if not result['reconciliation']['valid'] or result['errors']:
             raise ValidationError(_("Recalculate a valid preview."))
         super(SplitAccess, self).write({
-            'state': 'validated', 'source_snapshot': result['source'],
+            'state': 'validated', 'source_revision': self.source_move_id.gt_revision, 'source_snapshot': result['source'],
             'source_fingerprint': result['source_fingerprint'], 'validation_snapshot': result,
             'validation_fingerprint': result['fingerprint'], 'validated_by_id': self.env.uid,
             'validated_at': fields.Datetime.now(),

@@ -95,7 +95,7 @@ class Split(models.Model):
         payers = self.payer_ids
         payers.check_access('read')
         payers.check_access('write')
-        require(self.state == 'validated' and self.company_id == source.company_id
+        require(self.source_revision == source.gt_revision and self.state == 'validated' and self.company_id == source.company_id
                 and not self.allocation_ids and not payers.generated_move_id
                 and wizard.source_move_id == source and self.validated_by_id == self.env.user
                 and wizard.allocation_mode == self.allocation_mode)
@@ -152,7 +152,7 @@ class Split(models.Model):
         source.button_cancel()
         require(source.state == 'cancel' and not source.posted_before)
         source._gt_mark('source')
-        snapshot = dict(version=3, validation=data['fingerprint'], invoices=records, totals=totals,
+        snapshot = dict(version=4, validation=data['fingerprint'], invoices=records, totals=totals,
                         buckets=dict(buckets), billing_confirmed=True)
         super(SplitAccess, self).write(dict(state='generated', generation_snapshot=snapshot,
             generation_fingerprint=digest(snapshot), generated_by_id=self.env.uid, generated_at=fields.Datetime.now()))
@@ -192,8 +192,9 @@ class Split(models.Model):
     def action_children(self):
         self.ensure_one()
         self.check_access('read')
-        require(self.state == 'generated')
-        return self.source_move_id.action_gt_children()
-    original_total = fields.Monetary(related='source_move_id.amount_total', compute_sudo=False)
+        require(self.state in ('generated', 'reversed'))
+        children = self.payer_ids.generated_move_id
+        children.check_access('read')
+        return children._get_records_action(context={'create': False})
 
 

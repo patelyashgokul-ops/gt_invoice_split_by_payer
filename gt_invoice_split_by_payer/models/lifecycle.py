@@ -16,23 +16,36 @@ def blocked(self):
 class Move(models.Model):
     _inherit = 'account.move'
 
-    gt_role = fields.Selection([('source', 'Consumed original'), ('payer', 'Payer invoice')],
+    gt_role = fields.Selection([('source', 'Consumed original'), ('payer', 'Payer invoice'), ('reversed', 'Cancelled payer')],
                                readonly=True, copy=False)
-    gt_navigation = fields.Selection([('source', 'Original'), ('payer', 'Payer')],
+    gt_navigation = fields.Selection([('source', 'Original'), ('payer', 'Payer'), ('reversed', 'Reversed')],
                                      compute='_gt_navigation', groups=GROUP)
 
     def _add_missing_default_values(self, values):
         vals = super()._add_missing_default_values(values)
-        if 'gt_role' in vals:
+        if {'gt_role', 'gt_revision'} & vals.keys():
             raise AccessError(_("Split status is protected."))
+        if vals.get('reversed_entry_id'):
+            self.browse(vals['reversed_entry_id'])._gt_require_posted()
         return vals
+
+    gt_revision = fields.Integer(readonly=True, copy=False)
+
+    def _gt_restore(self):
+        super().write(dict(gt_role=False, gt_revision=self.gt_revision + 1))
+        self.button_draft()
 
     def _gt_mark(self, role):
         super().write({'gt_role': role})
 
     def write(self, vals):
-        if 'gt_role' in vals:
+        if {'gt_role', 'gt_revision'} & vals.keys():
             raise AccessError(_("Split status is protected."))
+        if vals.keys() & {'access_token', 'sending_data', 'is_move_sent', 'invoice_pdf_report_file',
+                          'matched_payment_ids', 'payment_state'}:
+            self._gt_require_posted()
+        if vals.get('reversed_entry_id'):
+            self.browse(vals['reversed_entry_id'])._gt_require_posted()
         if vals.keys() & {'state', 'company_id', 'currency_id', 'partner_id', 'partner_shipping_id',
                           'invoice_payment_term_id', 'invoice_date', 'invoice_date_due', 'date',
                           'fiscal_position_id', 'journal_id', 'invoice_line_ids', 'line_ids', 'move_type',
@@ -60,18 +73,20 @@ class Move(models.Model):
         return super().button_cancel()
 
     def copy_data(self, default=None):
-        if 'source' in self.mapped('gt_role'):
+        if {'source', 'reversed'} & set(self.mapped('gt_role')):
             blocked(self)
         return super().copy_data(default)
 
     def _post(self, soft=True):
-        if 'source' in self.mapped('gt_role'):
+        if {'source', 'reversed'} & set(self.mapped('gt_role')):
             blocked(self)
         children = self.filtered('gt_role')
         if not children:
             return super()._post(soft=soft)
         children.check_access('write')
         children.lock_for_update()
+        children.invalidate_recordset()
+        children.line_ids.lock_for_update()
         for child in children:
             if child.company_id not in self.env.companies:
                 raise AccessError(_("Select the invoice company."))
@@ -93,7 +108,7 @@ class Move(models.Model):
         if not self.env.user.has_group(GROUP) or not self.env.user.has_group('account.group_account_invoice'):
             raise AccessError(_("Billing and split access are required."))
         split = self.env['gt.invoice.split'].search([
-            ('state', '=', 'generated'),
+            ('state', '=', 'reversed' if self.gt_role == 'reversed' else 'generated'),
             ('source_move_id' if self.gt_role == 'source' else 'payer_ids.generated_move_id', '=', self.id)])
         if len(split) != 1:
             raise AccessError(_("No accessible completed split."))

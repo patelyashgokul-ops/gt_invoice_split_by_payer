@@ -14,8 +14,8 @@ class InvoiceSplitAllocation(models.Model):
     currency_id = fields.Many2one(related='split_id.currency_id')
     payer_id = fields.Many2one('gt.invoice.split.payer', required=True, check_company=True,
                                ondelete='restrict', index=True, copy=False)
-    source_move_line_id = fields.Many2one('account.move.line', required=True, check_company=True,
-                                          ondelete='restrict', index=True, copy=False)
+    source_move_line_id = fields.Many2one('account.move.line', check_company=True,
+                                          ondelete='set null', index=True, copy=False)
     generated_move_line_id = fields.Many2one('account.move.line', check_company=True, readonly=True,
                                              ondelete='restrict', index=True, copy=False)
     source_line_snapshot = fields.Json(readonly=True, copy=False)
