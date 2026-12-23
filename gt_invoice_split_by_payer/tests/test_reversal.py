@@ -194,3 +194,56 @@ class TestReversal(test_generation.test_preview.SplitCase):
             reverse.action_confirm()
         self.assertFalse(split.search([('id', '=', split.id)]))
         self.assertFalse(source.gt_history_count)
+
+    def test_restored_line_replacement(self):
+        split, source, children, reverse = self.batch()
+        rows = split.allocation_ids
+        frozen = rows.mapped('source_line_snapshot')
+        reverse.action_confirm()
+        old = source.invoice_line_ids
+        source.write(dict(invoice_line_ids=[Command.create(dict(
+            name='Replacement service', price_unit=250, quantity=1, account_id=old.account_id.id,
+            tax_ids=[Command.set(self.ten.ids)])), Command.delete(old.id)]))
+        rows.invalidate_recordset()
+        self.assertFalse(rows.source_move_line_id)
+        self.assertEqual(rows.mapped('source_line_snapshot'), frozen)
+        self.assertEqual(rows.mapped('original_net'), [300] * 3)
+        self.assertEqual(source.amount_total, 275)
+        self.assertEqual(split.original_total, 330)
+        self.assertEqual(split.actual_gross, 330)
+
+    def test_evidence_and_company(self):
+        from ..models.invoice_split import SplitAccess
+        split, source, children, reverse = self.batch()
+        other = self.setup_other_company()['company']
+        with self.assertRaises(AccessError):
+            reverse.with_context(allowed_company_ids=other.ids).action_confirm()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            super(SplitAccess, split.payer_ids[0]).write(dict(generated_move_id=False))
+            reverse.action_confirm()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            source._gt_mark(False)
+            reverse.action_confirm()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            children[0].invoice_origin = 'Unsupported'
+            reverse.action_confirm()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            children[0]._reverse_moves()
+        with self.assertRaises(UserError):
+            source.unlink()
+        with self.assertRaises(UserError):
+            children[0].unlink()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            self.env['account.payment'].create(dict(amount=10, payment_type='inbound',
+                partner_type='customer', partner_id=children[0].partner_id.id,
+                invoice_ids=[Command.set(children[0].ids)]))
+        reverse.action_confirm()
+        self.assertEqual(source.state, 'draft')
+        for row, values in (
+            (split, dict(reversal_reason='Replace')),
+            (split, dict(source_snapshot={})),
+            (split.payer_ids[0], dict(percentage=10)),
+            (split.allocation_ids, dict(allocated_untaxed_amount=1)),
+        ):
+            with self.assertRaises(AccessError):
+                row.write(values)
