@@ -358,3 +358,35 @@ class TestGenerationSecurity(test_preview.SplitCase):
         with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
             self.env.cr.execute("UPDATE gt_invoice_split SET state='generated' WHERE id=%s", [other.split_id.id])
         self.assertEqual(other.split_id.state, 'validated')
+
+    def test_installments(self):
+        self.second.property_payment_term_id = self.env.ref('account.account_payment_term_advance_60days')
+        w = self.validated(1000, (440, 385, None), 'fixed')
+        w.action_generate()
+        child = w.split_id.payer_ids[1].generated_move_id
+        terms = child.line_ids.filtered(lambda l: l.display_type == 'payment_term').sorted('date_maturity')
+        self.assertEqual(terms.mapped('balance'), [115.5, 269.5])
+        self.assertEqual((terms[1].date_maturity - terms[0].date_maturity).days, 60)
+        self.assertEqual(child.invoice_date_due, terms[1].date_maturity)
+        child.with_env(self.env).action_post()
+        self.assertEqual(child.amount_residual, 385)
+
+    def test_increment(self):
+        currency = self.env['res.currency'].sudo().create(dict(name='XPG', symbol='X', rounding=.05))
+        data = self.setup_other_company(currency_id=currency.id)
+        company = data['company']
+        self.billing.sudo().company_ids = [Command.link(company.id)]
+        move = self.env['account.move'].with_company(company).create(dict(
+            partner_id=self.third.id, move_type='out_invoice', currency_id=currency.id,
+            invoice_line_ids=[Command.create(dict(name='Job', price_unit=100.05, quantity=1,
+                account_id=data['default_account_revenue'].id, tax_ids=[Command.clear()]))]))
+        w = self.Split.env['gt.invoice.split.wizard'].with_context(allowed_company_ids=company.ids).create(dict(
+            source_move_id=move.id, allocation_mode='fixed', payer_line_ids=[
+                Command.create(dict(partner_id=self.partner_a.id, requested_amount=44.05)),
+                Command.create(dict(partner_id=self.second.id, is_remainder=True))]))
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'valid', w.validation_message)
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        w.action_generate()
+        self.assertEqual(w.split_id.payer_ids.generated_move_id.mapped('amount_total'), [44.05, 56])
