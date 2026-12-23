@@ -204,6 +204,22 @@ class Wizard(models.TransientModel):
         return self._open()
 
 
+
+    def action_generate(self):
+        self.ensure_one()
+        self.check_access('write')
+        if not authorized(self.env) or self.create_uid != self.env.user or self.company_id not in self.env.companies:
+            raise AccessError(_("Use your own validated split in an authorized company."))
+        clean = self.with_context({}, allowed_company_ids=self.env.companies.ids,
+                                  tracking_disable=True).with_company(self.company_id)
+        with self.env.cr.savepoint():
+            clean.lock_for_update()
+            clean.invalidate_recordset()
+            if not clean.split_id or clean.preview_state != 'valid' or not clean.billing_responsibility_confirmed:
+                raise ValidationError(_("Validate the split and confirm payer responsibility first."))
+            clean.split_id._generate(clean)
+            return clean.source_move_id.action_gt_details()
+
 class Line(models.TransientModel):
     _name = 'gt.invoice.split.wizard.line'
     _inherit = 'gt.preview.guard'
@@ -252,4 +268,5 @@ class Line(models.TransientModel):
         # Parent deletion is handled by the foreign key. Direct line deletion
         # must invalidate the owning wizard as well.
         self.wizard_id._invalidate_preview()
+
 
