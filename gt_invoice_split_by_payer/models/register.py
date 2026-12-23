@@ -34,7 +34,7 @@ class Register(models.Model):
             move = split.source_move_id
             split.payer_count = len(split.payer_ids)
             split.outdated = split.state == 'validated' and (
-                move.gt_role or move.gt_revision != split.source_revision
+                bool(move.gt_role) or move.gt_revision != split.source_revision
                 or move._gt_snapshot()[1] != split.source_fingerprint)
             split.original_net = float(src['untaxed']) if src else move.amount_untaxed
             split.original_tax = float(src['tax']) if src else move.amount_tax

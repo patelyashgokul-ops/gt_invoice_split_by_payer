@@ -6,15 +6,20 @@
     <field name="arch" type="xml">
       <xpath expr="//div[@name='button_box']" position="inside">
         <div groups="gt_invoice_split_by_payer.group_split_user" class="d-contents">
+          <button type="object" name="action_gt_history" class="oe_stat_button" icon="fa-history" invisible="not gt_history_count">
+            <field name="gt_history_count" widget="statinfo" string="Split History"/>
+          </button>
+          <button type="object" name="action_gt_details" string="Reversed Split" class="oe_stat_button" icon="fa-history" invisible="gt_navigation != 'reversed'"/>
           <field name="gt_navigation" invisible="1"/>
           <button type="object" name="action_gt_children" string="Split Invoices" class="oe_stat_button" icon="fa-files-o" invisible="gt_navigation != 'source'"/>
-          <button type="object" name="action_gt_original" string="Original Invoice" class="oe_stat_button" icon="fa-file-text-o" invisible="gt_navigation != 'payer'"/>
-          <button type="object" name="action_gt_details" string="Split Details" class="oe_stat_button" icon="fa-list" invisible="not gt_navigation"/>
+          <button type="object" name="action_gt_original" string="Original Invoice" class="oe_stat_button" icon="fa-file-text-o" invisible="gt_navigation not in ('payer','reversed')"/>
+          <button type="object" name="action_gt_details" string="Split Details" class="oe_stat_button" icon="fa-list" invisible="not gt_navigation or gt_navigation == 'reversed'"/>
         </div>
       </xpath>
       <xpath expr="//form/sheet" position="before">
         <field name="gt_role" invisible="1"/>
-        <div class="alert alert-info" role="alert" invisible="gt_role != 'source'">Consumed by payer split. This cancelled original cannot be posted or restored to draft.</div>
+        <div class="alert alert-info" role="alert" invisible="gt_role != 'source'">Consumed by payer split. Only a complete split reversal can restore this original.</div>
+        <div class="alert alert-info" role="alert" invisible="gt_role != 'reversed'">This cancelled payer invoice is retained permanently for audit.</div>
       </xpath>
       <xpath expr="//form/header" position="inside">
         <field name="gt_can_split" invisible="1" groups="gt_invoice_split_by_payer.group_split_user"/>
@@ -101,26 +106,4 @@
       </list>
     </field>
   </record>
-  <record id="split_result" model="ir.ui.view">
-    <field name="name">gt.invoice.split.result</field>
-    <field name="model">gt.invoice.split</field>
-    <field name="arch" type="xml">
-      <form create="0" edit="0" delete="0" duplicate="0">
-        <header><button type="object" name="action_children" string="View Generated Invoices" class="btn-primary" invisible="state != 'generated'"/></header>
-        <sheet>
-          <field name="state" invisible="1"/><field name="currency_id" invisible="1"/>
-          <h2 invisible="state != 'generated'">Invoice Split Completed</h2>
-          <div class="alert alert-success" role="alert" invisible="state != 'generated'">Original consumed and cancelled. Untaxed, tax and gross amounts reconcile exactly.</div>
-          <group><group><field name="source_move_id"/><field name="generated_count"/><field name="generated_at"/><field name="generated_by_id"/></group>
-          <group><field name="original_total"/><field name="actual_net"/><field name="actual_tax"/><field name="actual_gross"/></group></group>
-          <notebook>
-            <page string="Payers"><field name="payer_ids"><list><field name="partner_id"/><field name="generated_move_id"/><field name="percentage"/><field name="requested_amount"/><field name="is_remainder"/></list></field></page>
-            <page string="Charge allocations"><field name="allocation_ids"><list><field name="payer_id"/><field name="source_move_line_id"/><field name="generated_move_line_id"/><field name="allocated_untaxed_amount"/></list></field></page>
-          </notebook>
-        </sheet>
-      </form>
-    </field>
-  </record>
 </odoo>
-
-

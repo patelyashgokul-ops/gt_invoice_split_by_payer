@@ -94,7 +94,7 @@ class Split(models.Model):
         super(SplitAccess, self).write(dict(state='reversed', reversed_by_id=self.env.uid,
                                            reversed_at=fields.Datetime.now(), reversal_reason=reason))
         source._gt_check_source(self.company_id)
-        return source._get_records_action()
+        return source._get_records_action(context={'allowed_company_ids': self.env.companies.ids})
 
 
 class Reverse(models.TransientModel):

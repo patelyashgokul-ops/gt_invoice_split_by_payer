@@ -12,7 +12,7 @@
     "price": 69.00,
     "currency": "USD",
     "depends": ["account"],
-    "data": ["security/security.xml", "security/ir.access.csv", "wizard/views.xml"],
+    "data": ["security/security.xml", "security/ir.access.csv", "wizard/views.xml", "wizard/register.xml"],
     "installable": True,
     "application": True,
 }
