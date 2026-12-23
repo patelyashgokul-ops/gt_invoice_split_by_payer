@@ -125,3 +125,64 @@ class TestReversal(test_generation.test_preview.SplitCase):
             reverse.action_confirm()
         self.assertEqual(source.state, 'cancel')
 
+
+    def test_register_and_legacy(self):
+        from ..models.invoice_split import SplitAccess
+        split, source, children, reverse = self.batch()
+        self.assertEqual(source.gt_history_count, 1)
+        self.assertEqual(source.action_gt_history()['res_id'], split.id)
+        self.assertEqual(split.action_original()['res_id'], source.id)
+        self.assertEqual(split.action_children()['domain'], [('id', 'in', children.ids)])
+        domain = [('reference', '=', split.reference), ('state', '=', 'generated'),
+                  ('payer_ids.partner_id', '=', self.second.id)]
+        self.assertEqual(split.search(domain), split)
+        self.assertEqual(split._read_group(domain, ['company_id'], ['__count']), [(source.company_id, 1)])
+        self.assertEqual(split.payer_ids.mapped('generated_total'), [109.99, 109.99, 110.02])
+        self.assertEqual(split.delta_total, 0)
+        # Reproduce earlier evidence without introducing a public migration path.
+        super(SplitAccess, split).write({'generation_snapshot': dict(split.generation_snapshot, version=3)})
+        with self.assertRaisesRegex(UserError, 'unknown'):
+            reverse.action_confirm()
+        self.assertEqual(source.state, 'cancel')
+
+    def test_dependencies(self):
+        split, source, children, reverse = self.batch()
+        child = children[0]
+        for field, value in [('posted_before', True), ('is_move_sent', True),
+                             ('payment_state', 'paid'), ('access_token', 'synthetic')]:
+            with self.subTest(field=field), self.assertRaises(UserError), self.env.cr.savepoint():
+                # Simulate legacy evidence outside the protected public write path.
+                from ..models.lifecycle import Move
+                super(Move, child).write({field: value})
+                self.assertEqual(child[field], value)
+                reverse.action_confirm()
+        child.action_post()
+        self.env['account.payment.register'].with_context(
+            active_model='account.move', active_ids=child.ids).create(dict(amount=40))._create_payments()
+        with self.assertRaises(UserError):
+            reverse.action_confirm()
+        self.assertEqual(child.amount_residual, 69.99)
+        self.assertEqual(source.state, 'cancel')
+        self.assertTrue(child.line_ids.matched_credit_ids)
+        self.assertEqual(split.actual_gross, 330)
+        self.assertEqual(child._reverse_moves().move_type, 'out_refund')
+        self.assertEqual(source.gt_role, 'source')
+
+    def test_split_visibility(self):
+        from odoo.tests import new_test_user
+        split, source, children, reverse = self.batch()
+        other = new_test_user(self.env(su=True), login='other_manager',
+            groups='base.group_user,gt_invoice_split_by_payer.group_split_manager',
+            company_id=self.env.company.id, company_ids=[Command.set(self.env.company.ids)])
+        with self.assertRaises(AccessError):
+            split.with_user(other).action_reverse_split()
+        other.sudo().write(dict(group_ids=[Command.link(self.env.ref('account.group_account_invoice').id)]))
+        with self.assertRaises(AccessError):
+            reverse.with_user(other).action_confirm()
+        self.env['ir.access'].sudo().create({
+            'name': 'Hidden child', 'model_id': self.env['ir.model']._get_id('account.move'),
+            'operation': 'crud', 'domain': str([('id', '!=', children[1].id)])})
+        with self.assertRaises(AccessError):
+            reverse.action_confirm()
+        self.assertFalse(split.search([('id', '=', split.id)]))
+        self.assertFalse(source.gt_history_count)
