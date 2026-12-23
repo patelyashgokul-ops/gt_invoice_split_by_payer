@@ -96,3 +96,71 @@ class TestGeneration(test_preview.SplitCase):
         self.ten.amount = 12
         with self.assertRaises(ValidationError):
             child.action_post()
+
+    def test_dimensions(self):
+        plan = self.env['account.analytic.plan'].sudo().create(dict(name='Split projects'))
+        analytic = self.env['account.analytic.account'].sudo().create(dict(name='Project', plan_id=plan.id))
+        term = self.env.ref('account.account_payment_term_30days')
+        self.second.property_payment_term_id = term
+        account = self.second.property_account_receivable_id.copy()
+        self.second.property_account_receivable_id = account
+        taxes = self.ten | self.ten.copy(dict(name='Additional', amount=5))
+        move = self.invoice(200, tax_ids=taxes)
+        move.invoice_line_ids.analytic_distribution = {str(analytic.id): 100}
+        move.invoice_line_ids = [Command.create(dict(name='Other', price_unit=100,
+            account_id=move.invoice_line_ids.account_id.id, tax_ids=[Command.set(taxes.ids)]))]
+        w = self.wizard(move)
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        w.action_generate()
+        child = w.split_id.payer_ids[-1].generated_move_id
+        self.assertEqual(child.invoice_payment_term_id, term)
+        self.assertEqual(child.line_ids.filtered(lambda l: l.display_type == 'payment_term').account_id, account)
+        self.assertEqual(child.amount_total, 172.5)
+        self.assertEqual(len(w.split_id.allocation_ids), 4)
+
+    def test_stale_and_security(self):
+        w = self.validated()
+        with self.assertRaises(AccessError):
+            w.with_env(self.env).action_generate()
+        with self.assertRaises(AccessError):
+            w.with_context(_gt_evidence=True).write({'preview_fingerprint': 'fake'})
+        w.source_move_id.invoice_line_ids.price_unit = 600
+        with self.assertRaises(ValidationError):
+            w.action_generate()
+        self.assertFalse(w.split_id.payer_ids.generated_move_id)
+
+    def test_failure_boundaries(self):
+        from ..models import generation
+        w = self.validated()
+        Move = self.env['account.move']
+        Line = self.env['account.move.line']
+        counts = Move.search_count([]), Line.search_count([])
+        for obj, method in [(type(Move), 'create'), (generation, 'actual'), (type(Move), '_gt_mark'),
+                            (type(Move), 'button_cancel')]:
+            with self.subTest(method=method), patch.object(obj, method, side_effect=ValidationError(method)):
+                with self.assertRaisesRegex(ValidationError, method):
+                    w.action_generate()
+                self.assertEqual(counts, (Move.search_count([]), Line.search_count([])))
+                self.assertEqual(w.source_move_id.state, 'draft')
+                self.assertFalse(w.split_id.allocation_ids)
+                self.assertFalse(w.split_id.payer_ids.generated_move_id)
+        w.action_generate()
+
+    def test_workloads(self):
+        import logging
+        import time
+        partners = self.env['res.partner'].create([dict(name=f'Generation {i}') for i in range(50)])
+        line = dict(name='Service', price_unit=100, account_id=self.company_data['default_account_revenue'].id,
+                    tax_ids=[Command.set(self.ten.ids)])
+        for count, size in [(2, 1), (5, 10), (20, 50), (50, 100)]:
+            move = self._create_invoice(invoice_line_ids=[Command.create(line.copy()) for i in range(size)])
+            w = self.Split.env['gt.invoice.split.wizard'].create(dict(source_move_id=move.id,
+                payer_line_ids=[Command.create(dict(partner_id=p.id, percentage=100/count)) for p in partners[:count]]))
+            w.action_preview()
+            w.billing_responsibility_confirmed = True
+            w.action_validate()
+            start = time.perf_counter()
+            w.action_generate()
+            logging.getLogger(__name__).info('Generated %d x %d in %.3fs', count, size, time.perf_counter() - start)
+            self.assertEqual(len(w.split_id.allocation_ids), count * size)
