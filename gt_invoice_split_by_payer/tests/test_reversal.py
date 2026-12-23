@@ -86,7 +86,8 @@ class TestReversal(test_generation.test_preview.SplitCase):
         split, source, children, reverse = self.batch()
         child = children[0]
         report = self.env['ir.actions.report']
-        for fn in (child._portal_ensure_token, child.action_invoice_download_pdf, child.action_invoice_sent,
+        for fn in (child._portal_ensure_token, child.action_print_pdf, child.action_move_download_all,
+                   child.action_invoice_download_pdf, child.action_invoice_sent,
                    lambda: child.write(dict(access_token='key')),
                    lambda: child.write(dict(posted_before=False)),
                    lambda: report._render_qweb_pdf('account.account_invoices', child.ids),

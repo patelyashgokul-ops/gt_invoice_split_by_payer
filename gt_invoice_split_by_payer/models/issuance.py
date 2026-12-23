@@ -14,6 +14,14 @@ class Move(models.Model):
         self._gt_require_posted()
         return super()._portal_ensure_token()
 
+    def action_print_pdf(self):
+        self._gt_require_posted()
+        return super().action_print_pdf()
+
+    def action_move_download_all(self):
+        self._gt_require_posted()
+        return super().action_move_download_all()
+
     def action_invoice_sent(self):
         self._gt_require_posted()
         return super().action_invoice_sent()
@@ -42,6 +50,10 @@ class Report(models.Model):
     def _render_qweb_html(self, report_ref, docids, data=None):
         self._gt_report(report_ref, docids)
         return super()._render_qweb_html(report_ref, docids, data=data)
+
+    def _pre_render_qweb_pdf(self, report_ref, res_ids=None, data=None):
+        self._gt_report(report_ref, res_ids)
+        return super()._pre_render_qweb_pdf(report_ref, res_ids=res_ids, data=data)
 
     def _render_qweb_pdf(self, report_ref, res_ids=None, data=None):
         self._gt_report(report_ref, res_ids)

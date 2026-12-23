@@ -102,7 +102,7 @@
         <field name="name"/><field name="partner_id"/><field name="invoice_date"/><field name="invoice_date_due"/>
         <field name="currency_id" column_invisible="True"/>
         <field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/>
-        <field name="amount_residual"/><field name="state" widget="badge"/><field name="payment_state" widget="badge"/>
+        <field name="amount_residual" invisible="state != 'posted'"/><field name="state" widget="badge"/><field name="payment_state" widget="badge" invisible="state != 'posted'"/>
       </list>
     </field>
   </record>

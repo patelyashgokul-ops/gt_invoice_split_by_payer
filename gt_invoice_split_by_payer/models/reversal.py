@@ -1,6 +1,7 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from ..services.invoice_preview import preview
 from .generation import require
 from .invoice_split import SplitAccess
 
@@ -70,7 +71,7 @@ class Split(models.Model):
         self.lock_for_update()
         self.invalidate_recordset()
         if self.state == 'reversed':
-            return self._get_records_action()
+            return self._get_records_action(context={'allowed_company_ids': self.env.companies.ids})
         children = self.payer_ids.generated_move_id.sorted('id')
         children.check_access('write')
         children.lock_for_update()
@@ -93,7 +94,8 @@ class Split(models.Model):
                 and source.currency_id.is_zero(sum(source.line_ids.mapped('balance'))))
         super(SplitAccess, self).write(dict(state='reversed', reversed_by_id=self.env.uid,
                                            reversed_at=fields.Datetime.now(), reversal_reason=reason))
-        source._gt_check_source(self.company_id)
+        restored = preview(source, self.allocation_mode, self.payer_ids)
+        require(not restored['errors'] and restored['fingerprint'] == self.validation_fingerprint)
         return source._get_records_action(context={'allowed_company_ids': self.env.companies.ids})
 
 

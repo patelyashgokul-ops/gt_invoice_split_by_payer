@@ -195,7 +195,9 @@ class Split(models.Model):
         require(self.state in ('generated', 'reversed'))
         children = self.payer_ids.generated_move_id
         children.check_access('read')
-        return children._get_records_action(context={'create': False})
+        return children._get_records_action(
+            name=self.env._("Split Invoices"), context={'create': False},
+            views=[(self.env.ref('gt_invoice_split_by_payer.payer_list').id, 'list'), (False, 'form')])
 
 
 

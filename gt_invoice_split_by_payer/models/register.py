@@ -19,7 +19,7 @@ class Register(models.Model):
     delta_net = fields.Monetary(compute='_figures')
     delta_tax = fields.Monetary(compute='_figures')
     delta_total = fields.Monetary(compute='_figures')
-    outdated = fields.Boolean(compute='_figures')
+    outdated = fields.Boolean(compute='_stale')
 
     @api.depends('source_snapshot', 'source_move_id.partner_id')
     def _identity(self):
@@ -33,9 +33,6 @@ class Register(models.Model):
             src = split.source_snapshot
             move = split.source_move_id
             split.payer_count = len(split.payer_ids)
-            split.outdated = split.state == 'validated' and (
-                bool(move.gt_role) or move.gt_revision != split.source_revision
-                or move._gt_snapshot()[1] != split.source_fingerprint)
             split.original_net = float(src['untaxed']) if src else move.amount_untaxed
             split.original_tax = float(src['tax']) if src else move.amount_tax
             totals = (split.generation_snapshot or {}).get('totals') or (
@@ -44,6 +41,14 @@ class Register(models.Model):
             split.delta_net = totals[0] - split.original_net
             split.delta_tax = totals[1] - split.original_tax
             split.delta_total = totals[2] - split.original_total if src else 0
+
+    @api.depends('state', 'source_move_id.gt_revision', 'source_move_id.gt_role')
+    def _stale(self):
+        for split in self:
+            move = split.source_move_id
+            split.outdated = split.state == 'validated' and (
+                bool(move.gt_role) or move.gt_revision != split.source_revision
+                or move._gt_snapshot()[1] != split.source_fingerprint)
 
     def action_original(self):
         self.ensure_one()

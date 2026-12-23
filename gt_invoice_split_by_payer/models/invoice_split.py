@@ -30,6 +30,7 @@ class SplitAccess(models.AbstractModel):
         # one of those identities or child invoices is hidden by record rules.
         hidden = Domain('partner_id', 'any!', ~self.env['res.partner']._access_domain('read'))
         hidden |= Domain('generated_move_id', 'any!', ~move._access_domain('read'))
+        guard &= ~Domain('customer_id', 'any!', ~self.env['res.partner']._access_domain('read'))
         guard &= Domain('payer_ids', 'not any!', hidden)
         if self._name != 'gt.invoice.split':
             guard = Domain('split_id', 'any', guard)
