@@ -164,3 +164,53 @@ class TestGeneration(test_preview.SplitCase):
             w.action_generate()
             logging.getLogger(__name__).info('Generated %d x %d in %.3fs', count, size, time.perf_counter() - start)
             self.assertEqual(len(w.split_id.allocation_ids), count * size)
+
+    def test_company_context(self):
+        data = self.setup_other_company()
+        company = data['company']
+        move = self.env['account.move'].with_company(company).create(dict(
+            partner_id=self.third.id, move_type='out_invoice',
+            invoice_line_ids=[Command.create(dict(name='Job', price_unit=100, quantity=1,
+                account_id=data['default_account_revenue'].id, tax_ids=[Command.clear()]))]))
+        with self.assertRaises(AccessError):
+            move.with_user(self.billing).with_context(allowed_company_ids=self.env.company.ids).action_gt_split()
+        self.billing.sudo().company_ids = [Command.link(company.id)]
+        ctx = dict(allowed_company_ids=[self.env.company.id, company.id])
+        w = self.Split.env['gt.invoice.split.wizard'].with_context(**ctx).create(dict(
+            source_move_id=move.id, payer_line_ids=[Command.create(dict(partner_id=p.id, percentage=50))
+                                                   for p in (self.partner_a, self.second)]))
+        w.action_preview()
+        self.assertEqual(w.preview_state, 'valid', w.validation_message)
+        w.billing_responsibility_confirmed = True
+        w.action_validate()
+        w.action_generate()
+        children = w.split_id.payer_ids.generated_move_id
+        self.assertEqual(children.company_id, company)
+        self.assertEqual(children[1].line_ids.filtered(lambda l: l.display_type == 'payment_term').account_id,
+                         self.second.with_company(company).property_account_receivable_id)
+        with self.assertRaises(AccessError):
+            w.split_id.with_context(allowed_company_ids=self.env.company.ids).action_children()
+
+    def test_hidden_child(self):
+        w = self.validated()
+        w.action_generate()
+        split = w.split_id
+        child = split.payer_ids[0].generated_move_id
+        self.env['ir.access'].sudo().create({
+            'name': 'Restrict payer invoice', 'model_id': self.env['ir.model']._get_id('account.move'),
+            'operation': 'crud', 'domain': str([('id', '!=', child.id)])})
+        with self.assertRaises(AccessError):
+            split.read(['generation_snapshot'])
+        with self.assertRaises(AccessError):
+            w.source_move_id.action_gt_children()
+
+    def test_multiple_intents(self):
+        w = self.validated()
+        other = self.wizard(w.source_move_id)
+        other.billing_responsibility_confirmed = True
+        other.action_validate()
+        w.action_generate()
+        with self.assertRaises(ValidationError):
+            other.action_generate()
+        self.assertEqual(other.split_id.state, 'validated')
+        self.assertFalse(other.split_id.payer_ids.generated_move_id)

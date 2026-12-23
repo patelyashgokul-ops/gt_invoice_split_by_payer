@@ -1,12 +1,15 @@
 """Only the owning wizard may initiate a batch. All amounts use currency increments."""
 from collections import Counter
 
-from odoo import Command, _, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo import Command, fields, models
+from odoo.exceptions import ValidationError
+from odoo.tools.translate import LazyTranslate
 
 from .invoice_split import SplitAccess, _EVIDENCE
 from ..services.invoice_preview import configuration, digest, native, preview, tax_definition
 from ..services.allocation_engine import number, units
+
+_ = LazyTranslate(__name__)
 
 
 def require(condition):
@@ -37,8 +40,10 @@ def actual(move, config, proposal):
     require(totals == list(map(money, amounts)) == list(map(money, proposal['totals']))
             and totals[2] == money(proposal['target']) and dict(buckets) == proposal['buckets'])
     terms = move.line_ids.filtered(lambda l: l.display_type == 'payment_term')
+    expected_terms = sorted((fields.Date.to_date(key['date_maturity']), money(vals['balance'])) for key, vals in move.needed_terms)
     require(terms and terms.account_id.ids == [config['receivable']]
             and all(t.date_maturity and t.partner_id.id == config['commercial'] for t in terms)
+            and sorted((t.date_maturity, money(t.balance)) for t in terms) == expected_terms
             and sum(money(t.balance) for t in terms) == totals[2])
     require(not sum(money(l.balance) for l in move.line_ids)
             and all(l.display_type in ('product', 'tax', 'payment_term')
@@ -97,6 +102,11 @@ class Split(models.Model):
         source.line_ids.check_access('read')
         source.line_ids.lock_for_update()
         source.line_ids.invalidate_recordset()
+        wizard.payer_line_ids.check_access('read')
+        require(len(wizard.payer_line_ids) == len(payers))
+        for line, payer in zip(wizard.payer_line_ids, payers, strict=True):
+            require(all(line[key] == payer[key] for key in ('partner_id', 'percentage', 'sequence',
+                                                            'is_remainder', 'requested_amount')))
         for payer in payers:
             payer._check_payer()
         data = preview(source, self.allocation_mode, payers)
@@ -108,6 +118,7 @@ class Split(models.Model):
         Move = self.env['account.move']
         Move.check_access('create')
         records, allocations = [], []
+        snapshots = {line['id']: line for line in data['source']['lines']}
         buckets, nets, discounts = Counter(), Counter(), Counter()
         for payer, config, proposal in zip(payers, data['configuration']['payers'], data['proposals'], strict=True):
             child = Move.create(dict(config['invoice'], invoice_line_ids=[
@@ -124,7 +135,7 @@ class Split(models.Model):
                 nets[key] += row['net']
                 discounts[key] += row['discount']
                 allocations.append(dict(split_id=self.id, payer_id=payer.id, source_move_line_id=key,
-                    generated_move_line_id=row['id'], source_line_snapshot=self.env['account.move.line'].browse(key)._gt_snapshot_line(),
+                    generated_move_line_id=row['id'], source_line_snapshot=snapshots[key],
                     allocated_untaxed_amount=float(number(data['increment']) * row['net'])))
         check = data['reconciliation']
         require(buckets == Counter(check['expected_buckets']))
@@ -184,4 +195,5 @@ class Split(models.Model):
         require(self.state == 'generated')
         return self.source_move_id.action_gt_children()
     original_total = fields.Monetary(related='source_move_id.amount_total', compute_sudo=False)
+
 

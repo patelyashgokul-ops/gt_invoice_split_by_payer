@@ -53,7 +53,7 @@ def configuration(move, payer, charges):
         raise ValidationError(_("Check receivable, fiscal position and ordinary payment terms for %s.", payer.display_name))
     config = dict(move_type='out_invoice', company_id=company.id, currency_id=move.currency_id.id,
                   journal_id=move.journal_id.id, partner_id=invoice.id, partner_shipping_id=shipping.id,
-                  invoice_date=fields.Date.to_string(move.invoice_date), date=fields.Date.to_string(move.date),
+                  invoice_date=fields.Date.to_string(move.invoice_date or move.date), date=fields.Date.to_string(move.date),
                   fiscal_position_id=fp.id, invoice_payment_term_id=term.id)
     mappings = {}
     for line in charges:
@@ -133,7 +133,7 @@ def representation(line, amount, precision):
             raise ValidationError(_("Adjust shares to preserve product quantity for %s.", name))
         qty = 1
         price = float(amount * 100 / (100 - number(line.discount)))
-        name = line.env._("Allocated charge: %s (original %s × %s)", name, line.quantity, line.price_unit)
+        name = line.env._("Allocated charge: %s", name)
     return dict(display_type='product', name=str(name), product_id=line.product_id.id,
                 product_uom_id=line.product_uom_id.id, account_id=line.account_id.id,
                 tax_ids=[Command.set(sorted(line.tax_ids.ids))], analytic_distribution=line.analytic_distribution,

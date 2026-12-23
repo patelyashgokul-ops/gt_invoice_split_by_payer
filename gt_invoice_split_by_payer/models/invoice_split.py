@@ -26,6 +26,11 @@ class SplitAccess(models.AbstractModel):
         if operation != 'read':
             source &= move._access_domain('write')
         guard = Domain('source_move_id', 'any', source)
+        # The snapshot includes all payers. Reject the entire record if even
+        # one of those identities or child invoices is hidden by record rules.
+        hidden = Domain('partner_id', 'any!', ~self.env['res.partner']._access_domain('read'))
+        hidden |= Domain('generated_move_id', 'any!', ~move._access_domain('read'))
+        guard &= Domain('payer_ids', 'not any!', hidden)
         if self._name != 'gt.invoice.split':
             guard = Domain('split_id', 'any', guard)
         return domain & guard
@@ -50,6 +55,9 @@ class SplitAccess(models.AbstractModel):
     @api.model_create_multi
     def create(self, vals_list):
         self.check_access('create')
+        if self._name == 'gt.invoice.split.payer':
+            parents = {v.get('split_id') or self.env.context.get('default_split_id') for v in vals_list}
+            self.env['gt.invoice.split'].browse(sorted(parents - {None, False}))._require_draft()
         records = super().create(vals_list)
         records._draft_parents()._check_configuration()
         return records
