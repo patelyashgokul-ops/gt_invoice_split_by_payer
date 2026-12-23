@@ -205,6 +205,14 @@ class Wizard(models.TransientModel):
 
 
 
+    payer_count = fields.Integer(compute='_count_payers')
+
+    @api.depends('payer_line_ids')
+    def _count_payers(self):
+        for wizard in self:
+            wizard.payer_count = len(wizard.payer_line_ids)
+
+
     def action_generate(self):
         self.ensure_one()
         self.check_access('write')
@@ -268,5 +276,6 @@ class Line(models.TransientModel):
         # Parent deletion is handled by the foreign key. Direct line deletion
         # must invalidate the owning wizard as well.
         self.wizard_id._invalidate_preview()
+
 
 

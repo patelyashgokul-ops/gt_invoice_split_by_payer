@@ -166,3 +166,21 @@ class Split(models.Model):
         observed = actual(child, config, validated['proposals'][index])
         observed['payer'] = payer.id
         require(observed == saved)
+
+    generated_count = fields.Integer(compute='_completion')
+    actual_net = fields.Monetary(compute='_completion')
+    actual_tax = fields.Monetary(compute='_completion')
+    actual_gross = fields.Monetary(compute='_completion')
+
+    def _completion(self):
+        for split in self:
+            snapshot = split.generation_snapshot or {}
+            split.generated_count = len(snapshot.get('invoices', []))
+            split.actual_net, split.actual_tax, split.actual_gross = snapshot.get('totals', [0, 0, 0])
+
+    def action_children(self):
+        self.ensure_one()
+        self.check_access('read')
+        require(self.state == 'generated')
+        return self.source_move_id.action_gt_children()
+    original_total = fields.Monetary(related='source_move_id.amount_total', compute_sudo=False)
