@@ -282,3 +282,79 @@ class TestGeneration(test_preview.SplitCase):
         child.with_env(self.env).action_post()
         self.assertTrue(child.name)
         self.assertEqual(set(children[1:].mapped('state')), {'draft'})
+
+
+class TestGenerationSecurity(test_preview.SplitCase):
+    wizard = test_preview.TestPreview.wizard
+    validated = TestGeneration.validated
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.ten = cls.tax_sale_a.copy(dict(name='Security ten', amount_type='percent', amount=10,
+                                           include_base_amount=False))
+        cls.second, cls.third = cls.env['res.partner'].create([dict(name=n) for n in ('Second', 'Third')])
+
+    def test_access_revocation(self):
+        w = self.validated()
+        for model, operation, domain in [
+            ('account.move', 'c', [('id', '=', 0)]),
+            ('account.move', 'u', [('id', '!=', w.source_move_id.id)]),
+            ('account.move', 'r', [('id', '!=', w.source_move_id.id)]),
+            ('res.partner', 'r', [('id', '!=', self.second.id)]),
+        ]:
+            with self.subTest(model=model, operation=operation):
+                rule = self.env['ir.access'].sudo().create(dict(name='Revoked',
+                    model_id=self.env['ir.model']._get_id(model), operation=operation, domain=str(domain)))
+                try:
+                    with self.assertRaises(AccessError):
+                        w.action_generate()
+                finally:
+                    rule.unlink()
+                self.assertFalse(w.source_move_id.gt_role)
+                self.assertFalse(w.split_id.payer_ids.generated_move_id)
+        w.action_generate()
+
+    def test_fiscal_and_sync(self):
+        fp = self.env['account.fiscal.position'].create({'name': 'Compatible'})
+        self.ten.fiscal_position_ids = [Command.link(fp.id)]
+        self.second.property_account_position_id = fp
+        w = self.validated()
+        with patch.object(type(w.source_move_id), '_sync_tax_lines', side_effect=ValidationError('tax sync')):
+            with self.assertRaisesRegex(ValidationError, 'tax sync'):
+                w.action_generate()
+        self.assertFalse(w.split_id.payer_ids.generated_move_id)
+        w.action_generate()
+        child = w.split_id.payer_ids[1].generated_move_id
+        self.assertEqual(child.fiscal_position_id, fp)
+        child.with_env(self.env).action_post()
+        self.assertEqual(child.state, 'posted')
+
+    def test_second_creation_rollback(self):
+        w = self.validated()
+        cls = type(w.source_move_id)
+        create = cls.create
+        created = []
+        def fail(model, vals):
+            if created:
+                raise ValidationError('after first')
+            child = create(model, vals)
+            created.append(child)
+            return child
+        with patch.object(cls, 'create', fail), self.assertRaisesRegex(ValidationError, 'after first'):
+            w.action_generate()
+        self.assertFalse(created[0].exists())
+        self.assertFalse(w.split_id.payer_ids.generated_move_id)
+        self.assertEqual(w.source_move_id.state, 'draft')
+
+    def test_uniqueness(self):
+        from psycopg2.errors import UniqueViolation
+        from odoo.tools import mute_logger
+        w = self.validated()
+        other = self.wizard(w.source_move_id)
+        other.billing_responsibility_confirmed = True
+        other.action_validate()
+        w.action_generate()
+        with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
+            self.env.cr.execute("UPDATE gt_invoice_split SET state='generated' WHERE id=%s", [other.split_id.id])
+        self.assertEqual(other.split_id.state, 'validated')
