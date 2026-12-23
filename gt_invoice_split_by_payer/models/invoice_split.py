@@ -5,6 +5,9 @@ from odoo.fields import Domain
 from ..services.allocation_engine import Share, allocate
 
 
+_EVIDENCE = object()
+
+
 class SplitAccess(models.AbstractModel):
     _name = 'gt.split.access'
     _description = 'Invoice split authorization'
@@ -29,6 +32,9 @@ class SplitAccess(models.AbstractModel):
 
     def _add_missing_default_values(self, values):
         vals = super()._add_missing_default_values(values)
+        if (self._name == 'gt.invoice.split.allocation' and self.env.su
+                and self.env.context.get('_gt_evidence') is _EVIDENCE):
+            return vals
         if vals.keys() - self._initial - self._editable:
             raise AccessError(_("Only draft configuration fields may be supplied."))
         self._check_inputs(vals)
@@ -153,3 +159,4 @@ class InvoiceSplit(models.Model):
             'validation_fingerprint': result['fingerprint'], 'validated_by_id': self.env.uid,
             'validated_at': fields.Datetime.now(),
         })
+

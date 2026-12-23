@@ -4,7 +4,7 @@ from collections import Counter
 from odoo import Command, _, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .invoice_split import SplitAccess
+from .invoice_split import SplitAccess, _EVIDENCE
 from ..services.invoice_preview import configuration, digest, native, preview, tax_definition
 from ..services.allocation_engine import number, units
 
@@ -136,7 +136,7 @@ class Split(models.Model):
         require(totals == check['totals'])
         # Evidence is read-only to every user. Elevate only this server-built batch,
         # after checking source, payer and generated line access and all values.
-        evidence_model = self.env['gt.invoice.split.allocation'].sudo()
+        evidence_model = self.env['gt.invoice.split.allocation'].sudo().with_context(_gt_evidence=_EVIDENCE)
         super(SplitAccess, evidence_model).create(allocations)
         source.button_cancel()
         require(source.state == 'cancel' and not source.posted_before)
@@ -184,3 +184,4 @@ class Split(models.Model):
         require(self.state == 'generated')
         return self.source_move_id.action_gt_children()
     original_total = fields.Monetary(related='source_move_id.amount_total', compute_sudo=False)
+

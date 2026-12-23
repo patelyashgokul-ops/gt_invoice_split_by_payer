@@ -226,7 +226,7 @@ class Wizard(models.TransientModel):
             if not clean.split_id or clean.preview_state != 'valid' or not clean.billing_responsibility_confirmed:
                 raise ValidationError(_("Validate the split and confirm payer responsibility first."))
             clean.split_id._generate(clean)
-            return clean.source_move_id.action_gt_details()
+            return self.source_move_id.action_gt_details()
 
 class Line(models.TransientModel):
     _name = 'gt.invoice.split.wizard.line'
@@ -276,6 +276,7 @@ class Line(models.TransientModel):
         # Parent deletion is handled by the foreign key. Direct line deletion
         # must invalidate the owning wizard as well.
         self.wizard_id._invalidate_preview()
+
 
 
 

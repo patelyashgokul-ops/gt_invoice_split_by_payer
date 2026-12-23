@@ -152,10 +152,11 @@ class Line(models.Model):
     def write(self, vals):
         if vals.keys() - {'matching_number', 'full_reconcile_id', 'reconciled', 'amount_residual',
                           'amount_residual_currency', 'payment_id', 'parent_state', 'move_name',
-                          'analytic_line_ids', 'followup_line_id', 'date_maturity_placeholder'}:
+                          'analytic_line_ids', 'epd_dirty', 'discount_allocation_dirty'}:
             self._gt_guard(self.move_id | self.env['account.move'].browse(vals.get('move_id')))
         return super().write(vals)
 
     def unlink(self):
         self._gt_guard(self.move_id)
         return super().unlink()
+
