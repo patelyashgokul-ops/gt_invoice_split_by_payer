@@ -9,8 +9,8 @@ from .account_move import GROUP
 _posting = ContextVar('gt_split_posting', default=frozenset())
 
 
-def blocked():
-    raise ValidationError(_("This invoice is protected by a completed payer split."))
+def blocked(self):
+    raise ValidationError(self.env._("This invoice is protected by a completed payer split."))
 
 
 class Move(models.Model):
@@ -41,32 +41,32 @@ class Move(models.Model):
                           'amount_untaxed', 'name', 'commercial_partner_id', 'is_storno'}:
             for move in self:
                 if move.gt_role and move.id not in _posting.get():
-                    blocked()
+                    blocked(self)
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
     def _gt_no_delete(self):
         if any(self.mapped('gt_role')):
-            blocked()
+            blocked(self)
 
     def button_draft(self):
         if any(self.mapped('gt_role')):
-            blocked()
+            blocked(self)
         return super().button_draft()
 
     def button_cancel(self):
         if any(self.mapped('gt_role')):
-            blocked()
+            blocked(self)
         return super().button_cancel()
 
     def copy_data(self, default=None):
         if 'source' in self.mapped('gt_role'):
-            blocked()
+            blocked(self)
         return super().copy_data(default)
 
     def _post(self, soft=True):
         if 'source' in self.mapped('gt_role'):
-            blocked()
+            blocked(self)
         children = self.filtered('gt_role')
         if not children:
             return super()._post(soft=soft)
@@ -79,7 +79,7 @@ class Move(models.Model):
             internal = child.with_context({}, allowed_company_ids=child.company_id.ids).sudo()
             payer = internal.gt_split_payer_ids
             if len(payer) != 1:
-                blocked()
+                blocked(self)
             payer.split_id._verify_child(internal, payer)
         token = _posting.set(frozenset(children.ids))
         try:
@@ -133,7 +133,7 @@ class Line(models.Model):
     def _gt_guard(self, moves):
         for move in moves:
             if move.gt_role and move.id not in _posting.get():
-                blocked()
+                blocked(self)
         drafts = moves.filtered(lambda m: m.move_type == 'out_invoice' and m.state == 'draft' and not m.gt_role)
         if drafts:
             drafts.check_access('write')
@@ -159,4 +159,5 @@ class Line(models.Model):
     def unlink(self):
         self._gt_guard(self.move_id)
         return super().unlink()
+
 
