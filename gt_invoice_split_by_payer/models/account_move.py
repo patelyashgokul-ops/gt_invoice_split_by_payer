@@ -104,6 +104,8 @@ class AccountMove(models.Model):
             raise ValidationError(_("A customer and the company currency are required."))
         self.partner_id.check_access('read')
         self._gt_check_provenance()
+        if self.is_move_sent or self.access_token or self.sending_data or self.invoice_pdf_report_id:
+            raise ValidationError(_("Choose an invoice without prior delivery or sharing evidence."))
         if self.invoice_cash_rounding_id or self.invoice_payment_term_id.early_discount:
             raise ValidationError(_("Cash rounding and early payment discounts are unsupported."))
         if self._gt_has_split_link():

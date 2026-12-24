@@ -53,6 +53,7 @@ class TestGeneration(test_preview.SplitCase):
         for amount in (40, 69.99):
             self.env['account.payment.register'].with_context(
                 active_model='account.move', active_ids=moves[0].ids).create(dict(amount=amount))._create_payments()
+            self.assertEqual(moves[0].amount_residual, 69.99 if amount == 40 else 0)
             self.assertEqual(moves[1:].mapped('amount_residual'), [109.99, 110.02])
         self.assertTrue(moves[0].line_ids.filtered(lambda l: l.display_type == 'payment_term').reconciled)
         self.assertEqual(before, split.generation_snapshot)
@@ -157,24 +158,27 @@ class TestGeneration(test_preview.SplitCase):
             move = self._create_invoice(invoice_line_ids=[Command.create(line.copy()) for i in range(size)])
             w = self.Split.env['gt.invoice.split.wizard'].create(dict(source_move_id=move.id,
                 payer_line_ids=[Command.create(dict(partner_id=p.id, percentage=100/count)) for p in partners[:count]]))
-            w.action_preview()
-            w.billing_responsibility_confirmed = True
-            w.action_validate()
-            start = time.perf_counter()
-            w.action_generate()
-            logging.getLogger(__name__).info('Generated %d x %d in %.3fs', count, size, time.perf_counter() - start)
-            self.assertEqual(len(w.split_id.allocation_ids), count * size)
-            if count == 50:
-                self.env.user.sudo().write(dict(group_ids=[Command.link(self.env.ref(
-                    'gt_invoice_split_by_payer.group_split_manager').id)]))
-                reverse = self.env['gt.invoice.split.reverse.wizard'].create(dict(
-                    split_id=w.split_id.id, reversal_reason='Correct batch', confirm_full_batch=True,
-                    confirm_no_external_issuance=True))
+            def measure(label, operation):
                 start = time.perf_counter()
-                reverse.action_confirm()
-                logging.getLogger(__name__).info('Reversed %d x %d in %.3fs', count, size, time.perf_counter() - start)
-                self.assertEqual(move.state, 'draft')
-                self.assertEqual(len(w.split_id.allocation_ids), count * size)
+                operation()
+                logging.getLogger(__name__).info('%s %d x %d in %.3fs', label, count, size,
+                                                 time.perf_counter() - start)
+
+            measure('Preview', w.action_preview)
+            w.billing_responsibility_confirmed = True
+            measure('Validate', w.action_validate)
+            measure('Generated', w.action_generate)
+            self.assertEqual(len(w.split_id.allocation_ids), count * size)
+            measure('Register', lambda: self.Split.search_read([], ['reference', 'state', 'actual_gross', 'delta_total'], limit=80))
+            self.env.user.sudo().write(dict(group_ids=[Command.link(self.env.ref(
+                'gt_invoice_split_by_payer.group_split_manager').id)]))
+            reverse = self.env['gt.invoice.split.reverse.wizard'].create(dict(
+                split_id=w.split_id.id, reversal_reason='Correct batch', confirm_full_batch=True,
+                confirm_no_external_issuance=True))
+            measure('Eligibility', reverse.split_id._check_reversal)
+            measure('Reversed', reverse.action_confirm)
+            self.assertEqual(move.state, 'draft')
+            self.assertEqual(len(w.split_id.allocation_ids), count * size)
 
     def test_company_context(self):
         data = self.setup_other_company()
