@@ -15,7 +15,9 @@
     "data": ["security/security.xml", "security/ir.access.csv", "wizard/views.xml", "wizard/register.xml"],
     "installable": True,
     "application": False,
+    "images": ["static/description/preview.png"],
     "uninstall_hook": "uninstall_hook",
 }
+
 
 
