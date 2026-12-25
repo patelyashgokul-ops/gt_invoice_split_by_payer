@@ -26,6 +26,8 @@ Use no tax or simple nonnegative, price-excluded sales percentages due on the in
 
 Open **Invoicing → Customers → Invoice Splits** or use **Split History** on the original. A generated split is active. A reversed split is retained history. The reconciliation table records amounts at validation or generation. The Generated Invoices tab shows current status and posted balances. Use the distribution tab for charge-level net allocations. Tax is reconciled at invoice and tax bucket level.
 
+Before posting, Odoo can display an invoice as **Draft Invoice** or **Unnamed**. Use the split reference (for example, `SPL/000003`), original customer and payer amounts to identify the batch. Open **Generated Invoices** and check the billing partner before confirming a draft. Odoo assigns the invoice number when you post it.
+
 For an error before any payer invoice was posted, paid, credited or issued, open the generated split and choose **Reverse Split** as a manager. Review the whole batch and enter the business reason. Confirm cancellation of every child and confirm no known external sharing, including manual copies. Choose **Confirm Reversal**. All children remain permanently cancelled. Edit, post or split the restored original using a new preview. Never reuse a cancelled child.
 
 Any posted or issued invoice may already be in accounting or a customer's hands. Use the appropriate standard accounting correction, including a credit note where applicable. This does not restore the original. Unknown historical delivery status also prevents reversal.
@@ -33,6 +35,10 @@ Any posted or issued invoice may already be in accounting or a customer's hands.
 ## Maintenance and limits
 
 Back up the database and filestore together and verify restoration before an upgrade. Test the module update in staging with representative drafts, settled invoices and history. Confirm company access, open balances and protected links before returning to service. Allow enough request time for the largest batches. Preview, generation and reversal can each take substantial time.
+
+Before using large splits, test the largest expected invoice in staging through the same web proxy and worker configuration used in production. Measure generation and reversal separately. Ask your administrator to check the proxy and Odoo request timeouts against those measurements. The limit of 50 payers and 100 charges permits up to 5,000 allocation records.
+
+If the browser times out, wait for the request to finish, reload the original and check **Split History**. If a generated split exists, open its invoices. If the original is still a draft and no generated split exists, confirm with the administrator that the previous transaction has ended before recalculating. Never issue a replacement invoice while the outcome is uncertain.
 
 Uninstall removes the module's audit data and controls. It is blocked while any split exists, including validated and reversed records. Keep the module installed on databases with history. On an unused database check the register across all companies and make a verified backup before an administrator uninstalls from Apps.
 

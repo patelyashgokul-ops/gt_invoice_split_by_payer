@@ -1,7 +1,7 @@
 """Only the owning wizard may initiate a batch. All amounts use currency increments."""
 from collections import Counter
 
-from odoo import Command, fields, models
+from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools.translate import LazyTranslate
 
@@ -159,30 +159,39 @@ class Split(models.Model):
 
     def _verify_child(self, child, payer):
         # Internal comparison only. Ordinary accountants can post without split read rights.
+        require(payer.generated_move_id == child)
+        self._verify_payers(payer)
+
+    def _verify_payers(self, payers):
+        """Verify common evidence once per operation, then every requested invoice."""
+        self.ensure_one()
         snapshot = self.generation_snapshot
         require(self.state == 'generated' and self.source_move_id.gt_role == 'source'
                 and self.source_move_id.state == 'cancel' and digest(snapshot) == self.generation_fingerprint
-                and payer.generated_move_id == child and payer.split_id == self)
-        index = self.payer_ids.ids.index(payer.id)
-        saved = snapshot['invoices'][index]
+                and payers and payers.split_id == self)
         validated = self.validation_snapshot
         settings = validated['configuration']
-        config = settings['payers'][index]
         source = self.source_move_id
         charges = source.invoice_line_ids.filtered(lambda l: l.display_type == 'product')
         require(source._gt_snapshot()[1] == self.source_fingerprint
-                and digest(configuration(source, payer.partner_id, charges)) == digest(config)
                 and digest([tax_definition(t) for t in charges.tax_ids.sorted('id')]) == digest(settings['taxes'])
                 and self.company_id.tax_calculation_rounding_method == settings['rounding'])
-        observed = actual(child, config, validated['proposals'][index])
-        observed['payer'] = payer.id
-        require(observed == saved)
+        positions = {pid: i for i, pid in enumerate(self.payer_ids.ids)}
+        for payer in payers:
+            require(payer.id in positions and payer.generated_move_id)
+            index = positions[payer.id]
+            config = settings['payers'][index]
+            require(digest(configuration(source, payer.partner_id, charges)) == digest(config))
+            observed = actual(payer.generated_move_id, config, validated['proposals'][index])
+            observed['payer'] = payer.id
+            require(observed == snapshot['invoices'][index])
 
     generated_count = fields.Integer(compute='_completion')
     actual_net = fields.Monetary(compute='_completion')
     actual_tax = fields.Monetary(compute='_completion')
     actual_gross = fields.Monetary(compute='_completion')
 
+    @api.depends('generation_snapshot')
     def _completion(self):
         for split in self:
             snapshot = split.generation_snapshot or {}
@@ -203,6 +212,7 @@ class Split(models.Model):
 
     original_total = fields.Monetary(compute='_original')
 
+    @api.depends('source_snapshot', 'source_move_id.amount_total')
     def _original(self):
         for split in self:
             split.original_total = float(split.source_snapshot['gross']) if split.source_snapshot else split.source_move_id.amount_total

@@ -27,7 +27,8 @@ class Register(models.Model):
             split.reference = f'SPL/{split.id:06d}'
             split.customer_id = (split.source_snapshot or {}).get('customer') or split.source_move_id.partner_id
 
-    @api.depends('source_snapshot', 'generation_snapshot', 'payer_ids', 'source_move_id.gt_revision', 'state')
+    @api.depends('source_snapshot', 'validation_snapshot', 'generation_snapshot', 'payer_ids',
+                 'source_move_id.amount_untaxed', 'source_move_id.amount_tax', 'original_total')
     def _figures(self):
         for split in self:
             src = split.source_snapshot
@@ -74,6 +75,7 @@ class Payer(models.Model):
             move = row.generated_move_id
             row.outstanding = move.amount_residual if move.state == 'posted' else 0
 
+    @api.depends('split_id.validation_snapshot', 'split_id.generation_snapshot')
     def _amounts(self):
         for row in self:
             split = row.split_id
@@ -95,6 +97,7 @@ class Distribution(models.Model):
     original_net = fields.Monetary(compute='_details')
     analytic = fields.Json(compute='_details')
 
+    @api.depends('source_line_snapshot')
     def _details(self):
         for row in self:
             line = row.source_line_snapshot

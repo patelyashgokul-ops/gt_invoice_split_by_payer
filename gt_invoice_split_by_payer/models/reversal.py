@@ -57,10 +57,8 @@ class Split(models.Model):
             if move.is_move_sent or move.access_token or move.sending_data or move.invoice_pdf_report_id:
                 raise ValidationError(_("Delivery or sharing evidence prevents reversal."))
             move._gt_check_provenance()
-        for payer in self.payer_ids:
-            child = payer.generated_move_id
-            require(child.gt_role == 'payer' and child.state == 'draft')
-            self._verify_child(child, payer)
+        require(all(child.gt_role == 'payer' and child.state == 'draft' for child in children))
+        self._verify_payers(self.payer_ids)
         require(len(self.allocation_ids) == sum(len(row['charges']) for row in snapshot['invoices']))
 
     def _reverse_batch(self, wizard):

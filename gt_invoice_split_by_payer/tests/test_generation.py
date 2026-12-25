@@ -42,6 +42,16 @@ class TestGeneration(test_preview.SplitCase):
                 with self.assertRaises(ValidationError):
                     w.action_generate()
 
+    def test_register_refreshes_after_generation(self):
+        wizard = self.validated()
+        split = wizard.split_id
+        payers = split.payer_ids
+        self.assertEqual((split.generated_count, split.actual_gross), (0, 0))
+        self.assertEqual(payers.mapped('generated_total'), [0, 0, 0])
+        wizard.action_generate()
+        self.assertEqual((split.generated_count, split.actual_gross), (3, 330))
+        self.assertEqual(payers.mapped('generated_total'), [109.99, 109.99, 110.02])
+
     def test_accounting(self):
         w = self.validated()
         w.action_generate()

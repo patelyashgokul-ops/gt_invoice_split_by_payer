@@ -33,6 +33,14 @@ class TestSource(SplitCase):
             with self.subTest(move=move.id), self.assertRaises(ValidationError):
                 self.check(move)
 
+    def test_issued_source(self):
+        for field, value in [('access_token', 'shared'), ('is_move_sent', True)]:
+            with self.subTest(field=field):
+                move = self.invoice()
+                move.write({field: value})
+                with self.assertRaisesRegex(ValidationError, 'delivery or sharing'):
+                    self.check(move)
+
     def test_child(self):
         payer = self.payer(self.split(), self.partner_a)
         child = self.invoice()

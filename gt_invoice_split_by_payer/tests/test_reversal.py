@@ -27,6 +27,15 @@ class TestReversal(test_generation.test_preview.SplitCase):
             confirm_no_external_issuance=True))
         return split, split.source_move_id, split.payer_ids.generated_move_id, reverse
 
+    def test_last_payer_configuration_change_blocks_reversal(self):
+        split, source, children, reverse = self.batch()
+        self.third.property_payment_term_id = self.env.ref('account.account_payment_term_30days')
+        with self.assertRaises(UserError):
+            reverse.action_confirm()
+        self.assertEqual(split.state, 'generated')
+        self.assertEqual(source.state, 'cancel')
+        self.assertEqual(children.mapped('state'), ['draft'] * 3)
+
     def test_cycle(self):
         split, source, children, reverse = self.batch()
         before = split.generation_snapshot

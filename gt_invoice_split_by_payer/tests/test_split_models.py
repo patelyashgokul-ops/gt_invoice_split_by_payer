@@ -14,6 +14,21 @@ class TestSplitModels(SplitCase):
                 self.assertEqual(manifest[key], expected)
         self.assertIn('mailto:patelyash.gokul@gmail.com', manifest['description'])
 
+    def test_draft_totals_follow_source(self):
+        split = self.split()
+        self.assertEqual((split.original_net, split.original_total), (100, 100))
+        self.move.invoice_line_ids.price_unit = 125
+        self.assertEqual((split.original_net, split.original_total), (125, 125))
+
+    def test_uninstall_protects_history_across_companies(self):
+        from .. import uninstall_hook
+        from odoo.exceptions import UserError
+
+        self.split()
+        other = self.env['res.company'].sudo().create({'name': 'Other billing company'})
+        with self.assertRaisesRegex(UserError, 'billing protections'):
+            uninstall_hook(self.env(context=dict(self.env.context, allowed_company_ids=other.ids)))
+
     def test_duplicate_identity(self):
         split = self.split()
         self.payer(split, self.partner_a)
