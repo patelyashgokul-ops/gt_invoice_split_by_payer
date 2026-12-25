@@ -15,7 +15,8 @@
     "data": ["security/security.xml", "security/ir.access.csv", "wizard/views.xml", "wizard/register.xml"],
     "installable": True,
     "application": False,
-    "images": ["static/description/preview.png"],
+    "images": ["static/description/Golok-Invoice-Split-by-Payer.gif"],
+    "live_test_url": "https://mail.google.com/mail/?view=cm&fs=1&to=patelyash.gokul%40gmail.com&su=Schedule%20Demo%20-%20Invoice%20Split%20by%20Payer",
     "uninstall_hook": "uninstall_hook",
 }
 
